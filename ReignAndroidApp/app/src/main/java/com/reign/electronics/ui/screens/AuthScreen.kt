@@ -80,6 +80,12 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
+    // Social Auth Account Prompts State
+    var activeSocialModal by remember { mutableStateOf<String?>(null) } // "google" or "facebook"
+    var socialEmailInput by remember { mutableStateOf("") }
+    var socialNameInput by remember { mutableStateOf("") }
+    var socialModalError by remember { mutableStateOf<String?>(null) }
+
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
@@ -360,22 +366,10 @@ fun AuthScreen(
                     // Facebook full button (Jumia style)
                     Button(
                         onClick = {
-                            coroutineScope.launch {
-                                socialAuthLoading = "facebook"
-                                errorMessage = null
-                                val res = viewModel.loginWithOAuth(
-                                    provider = "facebook",
-                                    token = "fb_live_app_" + System.currentTimeMillis(),
-                                    email = "molo.customer@facebook.com",
-                                    name = "Facebook Customer"
-                                )
-                                socialAuthLoading = null
-                                if (res.isSuccess) {
-                                    onAuthSuccess()
-                                } else {
-                                    errorMessage = res.exceptionOrNull()?.message ?: "Facebook sign-in failed"
-                                }
-                            }
+                            socialModalError = null
+                            socialEmailInput = if (identifierInput.contains("@") && !identifierInput.contains("gmail")) identifierInput else ""
+                            socialNameInput = ""
+                            activeSocialModal = "facebook"
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -398,22 +392,10 @@ fun AuthScreen(
                     // Google full button (Jumia style)
                     OutlinedButton(
                         onClick = {
-                            coroutineScope.launch {
-                                socialAuthLoading = "google"
-                                errorMessage = null
-                                val res = viewModel.loginWithOAuth(
-                                    provider = "google",
-                                    token = "goog_live_app_" + System.currentTimeMillis(),
-                                    email = "customer.google@gmail.com",
-                                    name = "Google Customer"
-                                )
-                                socialAuthLoading = null
-                                if (res.isSuccess) {
-                                    onAuthSuccess()
-                                } else {
-                                    errorMessage = res.exceptionOrNull()?.message ?: "Google sign-in failed"
-                                }
-                            }
+                            socialModalError = null
+                            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
+                            socialNameInput = ""
+                            activeSocialModal = "google"
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -909,5 +891,396 @@ fun AuthScreen(
                 )
             }
         }
+    }
+
+    // --- Google Account Authentication Dialog ---
+    if (activeSocialModal == "google") {
+        AlertDialog(
+            onDismissRequest = {
+                if (socialAuthLoading == null) {
+                    activeSocialModal = null
+                    socialModalError = null
+                }
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF1F5F9)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "G",
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF4285F4),
+                            fontSize = 22.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "Sign in with Google",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = Slate900
+                        )
+                        Text(
+                            "to continue to Reign Electronics",
+                            fontSize = 12.sp,
+                            color = Slate500
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (socialModalError != null) {
+                        Surface(
+                            color = ErrorRed.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = socialModalError ?: "",
+                                color = ErrorRed,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Enter your Gmail or Google Workspace email address to sign in or register your account:",
+                        fontSize = 13.sp,
+                        color = Slate700
+                    )
+
+                    OutlinedTextField(
+                        value = socialEmailInput,
+                        onValueChange = {
+                            socialEmailInput = it
+                            socialModalError = null
+                        },
+                        label = { Text("Gmail / Google Email") },
+                        placeholder = { Text("e.g. yourname@gmail.com") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Email, contentDescription = null, tint = Slate500)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = fieldColors,
+                        textStyle = fieldTextStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = socialNameInput,
+                        onValueChange = { socialNameInput = it },
+                        label = { Text("Your Name (Optional)") },
+                        placeholder = { Text("e.g. Vincent Nyasani") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Slate500)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = fieldColors,
+                        textStyle = fieldTextStyle,
+                        singleLine = true
+                    )
+
+                    Surface(
+                        color = Color(0xFFF8FAFC),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Star, contentDescription = null, tint = PrimaryOrange, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "New accounts receive 150 Loyalty Welcome Points instantly!",
+                                fontSize = 11.sp,
+                                color = Slate700,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    Text(
+                        "To continue, Google will share your name and email address with Reign Electronics under our Privacy Policy.",
+                        fontSize = 11.sp,
+                        color = Slate500,
+                        lineHeight = 15.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val email = socialEmailInput.trim()
+                        if (email.isBlank() || !email.contains("@") || !email.contains(".")) {
+                            socialModalError = "Please enter a valid Gmail address (e.g. user@gmail.com)"
+                            return@Button
+                        }
+                        coroutineScope.launch {
+                            socialAuthLoading = "google"
+                            socialModalError = null
+                            val fallbackName = email.substringBefore("@")
+                                .replace(".", " ")
+                                .replace("_", " ")
+                                .split(" ")
+                                .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
+                            val finalName = if (socialNameInput.isNotBlank()) socialNameInput.trim() else fallbackName
+                            val res = viewModel.loginWithOAuth(
+                                provider = "google",
+                                token = "goog_token_" + System.currentTimeMillis(),
+                                email = email,
+                                name = finalName
+                            )
+                            socialAuthLoading = null
+                            if (res.isSuccess) {
+                                activeSocialModal = null
+                                onAuthSuccess()
+                            } else {
+                                socialModalError = res.exceptionOrNull()?.message ?: "Google sign-in failed. Please try again."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4)),
+                    shape = RoundedCornerShape(8.dp),
+                    enabled = socialAuthLoading == null
+                ) {
+                    if (socialAuthLoading == "google") {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Continue with Google", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        activeSocialModal = null
+                        socialModalError = null
+                    },
+                    enabled = socialAuthLoading == null
+                ) {
+                    Text("Cancel", color = Slate600)
+                }
+            }
+        )
+    }
+
+    // --- Facebook Account Authentication Dialog ---
+    if (activeSocialModal == "facebook") {
+        AlertDialog(
+            onDismissRequest = {
+                if (socialAuthLoading == null) {
+                    activeSocialModal = null
+                    socialModalError = null
+                }
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1877F2)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Facebook,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "Log in with Facebook",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            color = Slate900
+                        )
+                        Text(
+                            "to connect to Reign Electronics",
+                            fontSize = 12.sp,
+                            color = Slate500
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (socialModalError != null) {
+                        Surface(
+                            color = ErrorRed.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = socialModalError ?: "",
+                                color = ErrorRed,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Enter your Facebook account email or mobile number to continue:",
+                        fontSize = 13.sp,
+                        color = Slate700
+                    )
+
+                    OutlinedTextField(
+                        value = socialEmailInput,
+                        onValueChange = {
+                            socialEmailInput = it
+                            socialModalError = null
+                        },
+                        label = { Text("Facebook Email or Mobile Number") },
+                        placeholder = { Text("e.g. name@facebook.com or 0712345678") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Email, contentDescription = null, tint = Slate500)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = fieldColors,
+                        textStyle = fieldTextStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = socialNameInput,
+                        onValueChange = { socialNameInput = it },
+                        label = { Text("Full Name on Facebook (Optional)") },
+                        placeholder = { Text("e.g. Vincent Nyasani") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Slate500)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = fieldColors,
+                        textStyle = fieldTextStyle,
+                        singleLine = true
+                    )
+
+                    Surface(
+                        color = Color(0xFFF8FAFC),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Star, contentDescription = null, tint = PrimaryOrange, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                "New accounts receive 150 Loyalty Welcome Points instantly!",
+                                fontSize = 11.sp,
+                                color = Slate700,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    Text(
+                        "Reign Electronics will receive your name, profile picture, and email address in accordance with Facebook Platform Terms.",
+                        fontSize = 11.sp,
+                        color = Slate500,
+                        lineHeight = 15.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val input = socialEmailInput.trim()
+                        if (input.isBlank()) {
+                            socialModalError = "Please enter your Facebook email or phone number"
+                            return@Button
+                        }
+                        val email = if (input.contains("@")) input else "$input@facebook.com"
+                        coroutineScope.launch {
+                            socialAuthLoading = "facebook"
+                            socialModalError = null
+                            val fallbackName = email.substringBefore("@")
+                                .replace(".", " ")
+                                .replace("_", " ")
+                                .split(" ")
+                                .joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
+                            val finalName = if (socialNameInput.isNotBlank()) socialNameInput.trim() else fallbackName
+                            val res = viewModel.loginWithOAuth(
+                                provider = "facebook",
+                                token = "fb_token_" + System.currentTimeMillis(),
+                                email = email,
+                                name = finalName
+                            )
+                            socialAuthLoading = null
+                            if (res.isSuccess) {
+                                activeSocialModal = null
+                                onAuthSuccess()
+                            } else {
+                                socialModalError = res.exceptionOrNull()?.message ?: "Facebook login failed. Please try again."
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2)),
+                    shape = RoundedCornerShape(8.dp),
+                    enabled = socialAuthLoading == null
+                ) {
+                    if (socialAuthLoading == "facebook") {
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Continue with Facebook", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        activeSocialModal = null
+                        socialModalError = null
+                    },
+                    enabled = socialAuthLoading == null
+                ) {
+                    Text("Cancel", color = Slate600)
+                }
+            }
+        )
     }
 }
