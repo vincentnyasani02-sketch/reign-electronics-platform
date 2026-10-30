@@ -1,0 +1,76 @@
+services:
+  # ========================================================
+  # 1. PostgreSQL 16 Enterprise Database
+  # ========================================================
+  db:
+    image: postgres:16-alpine
+    container_name: reign_postgres_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-shopdb}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-Admin123!}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/shop_database_v2.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-shopdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - reign_network
+
+  # ========================================================
+  # 2. Reign Unified Backend & Storefront Web App
+  # ========================================================
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reign_web_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${PORT:-5000}:5000"
+    environment:
+      PORT: 5000
+      FLASK_DEBUG: "False"
+      SECRET_KEY: ${SECRET_KEY:-reign-prod-secret-key-super-secure-2026}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-reign-jwt-auth-prod-token-nakuru-molo-2026}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-shopdb}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-Admin123!}
+      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-Admin123!}@db:5432/${DB_NAME:-shopdb}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      MPESA_ENV: ${MPESA_ENV:-sandbox}
+      MPESA_CONSUMER_KEY: ${MPESA_CONSUMER_KEY:-}
+      MPESA_CONSUMER_SECRET: ${MPESA_CONSUMER_SECRET:-}
+      MPESA_SHORTCODE: ${MPESA_SHORTCODE:-174379}
+      MPESA_PASSKEY: ${MPESA_PASSKEY:-bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919}
+      MPESA_TYPE: ${MPESA_TYPE:-CustomerPayBillOnline}
+      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
+      MAIL_SERVER: ${MAIL_SERVER:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-True}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+    networks:
+      - reign_network
+
+volumes:
+  postgres_data:
+    name: reign_postgres_data
+
+networks:
+  reign_network:
+    name: reign_network
+    driver: bridge

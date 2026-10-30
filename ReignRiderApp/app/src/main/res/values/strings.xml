@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Reign Electronics</string>
+    <string name="app_subtitle">Electronics &amp; Mali Mali</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_catalog">Shop</string>
+    <string name="nav_repairs">Repairs</string>
+    <string name="nav_cart">Cart</string>
+    <string name="nav_profile">Profile</string>
+</resources>

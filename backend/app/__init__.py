@@ -1,0 +1,171 @@
+import os
+import logging
+from flask import Flask, jsonify, send_from_directory
+from flask_sqlalchemy import SQLAlchemy
+from flask_jwt_extended import JWTManager
+from flask_cors import CORS
+from app.config import Config
+
+db = SQLAlchemy()
+jwt = JWTManager()
+
+def resolve_frontend_dir():
+    env_dir = os.getenv("FRONTEND_DIR")
+    if env_dir and os.path.isdir(env_dir):
+        return os.path.abspath(env_dir)
+    # Check parent directory (EstateAgency alongside backend)
+    cand_1 = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "EstateAgency"))
+    if os.path.isdir(cand_1):
+        return cand_1
+    # Check current directory / container root
+    cand_2 = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "EstateAgency"))
+    if os.path.isdir(cand_2):
+        return cand_2
+    cand_3 = "/app/EstateAgency"
+    if os.path.isdir(cand_3):
+        return cand_3
+    return cand_1
+
+FRONTEND_DIR = resolve_frontend_dir()
+
+def create_app(config_class=Config):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    # Reverse proxy support (Render, Railway, Nginx, AWS, Cloudflare)
+    try:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1, x_prefix=1)
+    except Exception as e:
+        logging.getLogger("ReignAPI").warning(f"Could not initialize ProxyFix: {e}")
+
+    # Logging setup
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger("ReignAPI")
+    logger.info(f"==> Booting Reign Backend API with DB: {app.config['DB_ENGINE']}")
+    logger.info(f"==> Serving frontend from: {FRONTEND_DIR}")
+
+    # Initialize extensions
+    db.init_app(app)
+    jwt.init_app(app)
+    
+    cors_origins = app.config.get("CORS_ORIGIN_WHITELIST", "*")
+    if cors_origins == "*":
+        CORS(app, resources={r"/api/*": {"origins": "*"}}, supports_credentials=True)
+    else:
+        origins_list = [o.strip() for o in cors_origins.split(",") if o.strip()]
+        CORS(app, resources={r"/api/*": {"origins": origins_list}}, supports_credentials=True)
+
+    # Storefront & Admin Portal Serving
+    @app.after_request
+    def add_ngrok_headers(response):
+        response.headers["ngrok-skip-browser-warning"] = "1"
+        return response
+
+    @app.route("/", methods=["GET"])
+    def serve_index():
+        if os.path.exists(os.path.join(FRONTEND_DIR, "index.html")):
+            return send_from_directory(FRONTEND_DIR, "index.html")
+        return jsonify({
+            "service": "Reign Electronics & Mali Mali Unified API",
+            "version": "1.0.0",
+            "status": "Online",
+            "database": app.config['DB_ENGINE'],
+            "docs": "/api/health"
+        })
+
+    @app.route("/admin", methods=["GET"])
+    @app.route("/admin/", methods=["GET"])
+    def serve_admin():
+        return send_from_directory(os.path.join(FRONTEND_DIR, "admin"), "index.html")
+
+    @app.route("/admin/<path:filename>", methods=["GET"])
+    def serve_admin_files(filename):
+        admin_dir = os.path.join(FRONTEND_DIR, "admin")
+        if os.path.exists(os.path.join(admin_dir, filename)):
+            return send_from_directory(admin_dir, filename)
+        return jsonify({"success": False, "error": "Admin page not found"}), 404
+
+    @app.route("/downloads/<path:filename>", methods=["GET"])
+    def serve_downloads(filename):
+        downloads_dir = os.path.join(FRONTEND_DIR, "downloads")
+        if os.path.exists(os.path.join(downloads_dir, filename)):
+            mimetype = "application/vnd.android.package-archive" if filename.endswith(".apk") else None
+            return send_from_directory(downloads_dir, filename, mimetype=mimetype, as_attachment=False)
+        return jsonify({"success": False, "error": "Download file not found"}), 404
+
+    @app.route("/robots.txt", methods=["GET"])
+    def serve_robots():
+        robots_file = os.path.join(FRONTEND_DIR, "robots.txt")
+        if os.path.exists(robots_file):
+            return send_from_directory(FRONTEND_DIR, "robots.txt")
+        return "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n", 200, {"Content-Type": "text/plain"}
+
+    @app.route("/<path:filename>", methods=["GET"])
+    def serve_frontend_files(filename):
+        if filename.startswith("api/"):
+            return jsonify({"success": False, "error": "Endpoint not found"}), 404
+        if os.path.exists(os.path.join(FRONTEND_DIR, filename)):
+            return send_from_directory(FRONTEND_DIR, filename)
+        if os.path.exists(os.path.join(FRONTEND_DIR, "index.html")):
+            return send_from_directory(FRONTEND_DIR, "index.html")
+        return jsonify({"success": False, "error": "File not found"}), 404
+
+    @app.route("/api/health", methods=["GET"])
+    def health_check():
+        return jsonify({
+            "status": "healthy",
+            "service": "Reign Electronics & Mali Mali Unified API",
+            "database": app.config['DB_ENGINE'],
+            "clients": [
+                "Web Storefront & Admin Portal",
+                "Reign Electronics Android App",
+                "Reign Rider Delivery App"
+            ]
+        }), 200
+
+    # Register blueprints
+    from app.routes.auth_routes import auth_bp
+    from app.routes.product_routes import product_bp
+    from app.routes.order_routes import order_bp
+    from app.routes.repair_routes import repair_bp
+    from app.routes.rider_routes import rider_bp
+    from app.routes.payment_routes import payment_bp
+    from app.routes.stats_routes import stats_bp
+    from app.routes.contact_routes import contact_bp
+    from app.routes.app_config_routes import app_config_bp
+    from app.routes.cart_routes import cart_bp
+    from app.routes.delivery_points_routes import delivery_points_bp
+
+    app.register_blueprint(auth_bp, url_prefix="/api/auth")
+    app.register_blueprint(product_bp, url_prefix="/api/products")
+    app.register_blueprint(order_bp, url_prefix="/api/orders")
+    app.register_blueprint(repair_bp, url_prefix="/api/repairs")
+    app.register_blueprint(rider_bp, url_prefix="/api/rider")
+    app.register_blueprint(payment_bp, url_prefix="/api/payments")
+    app.register_blueprint(stats_bp, url_prefix="/api/stats")
+    app.register_blueprint(contact_bp, url_prefix="/api/contact")
+    app.register_blueprint(app_config_bp, url_prefix="/api/app-config")
+    app.register_blueprint(cart_bp, url_prefix="/api/cart")
+    app.register_blueprint(delivery_points_bp, url_prefix="/api/delivery-points")
+
+    # Auto-create tables for all registered models if they don't exist
+    with app.app_context():
+        from app.models import (
+            User, Category, Product, Order, OrderItem,
+            PaymentTransaction, LpgCylinder, StoreBranch,
+            RepairTicket, RiderProfile, RiderTripLog, ContactMessage,
+            AppConfig, Cart
+        )
+        db.create_all()
+
+    # Global error handlers
+    @app.errorhandler(404)
+    def not_found(error):
+        return jsonify({"success": False, "error": "Endpoint not found"}), 404
+
+    @app.errorhandler(500)
+    def internal_error(error):
+        return jsonify({"success": False, "error": "Internal server error"}), 500
+
+    return app

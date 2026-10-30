@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Rounded Background Badge -->
+    <path
+        android:fillColor="#FF7D3B"
+        android:pathData="M8,0 L40,0 A8,8 0 0,1 48,8 L48,40 A8,8 0 0,1 40,48 L8,48 A8,8 0 0,1 0,40 L0,8 A8,8 0 0,1 8,0 Z" />
+    <!-- Letter R Symbol in White -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,12 L26,12 C30.4,12 33,14.5 33,18.5 C33,22 30.5,24.5 26.5,24.8 L34,36 L27.5,36 L20.8,25.5 L20.8,36 L16,36 Z M20.8,16.5 L20.8,21.5 L25.5,21.5 C27.5,21.5 28.5,20.5 28.5,19 C28.5,17.5 27.5,16.5 25.5,16.5 Z" />
+</vector>
