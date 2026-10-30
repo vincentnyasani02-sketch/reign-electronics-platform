@@ -3,18 +3,31 @@ from flask import Blueprint, request, jsonify
 from app import db
 from app.models.app_config import AppConfig, DEFAULT_DELIVERY_POINTS
 
+from app.services.cache_service import cache
+
 delivery_points_bp = Blueprint('delivery_points', __name__)
 
 @delivery_points_bp.route('', methods=['GET'])
 def get_delivery_points():
+    cache_key = "config:delivery_points"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        resp = jsonify(cached)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     try:
         config = AppConfig.get_or_create()
         pts = config.to_dict().get('deliveryPoints', DEFAULT_DELIVERY_POINTS)
-        return jsonify({
+        payload = {
             "success": True,
             "deliveryPoints": pts,
             "count": len(pts)
-        }), 200
+        }
+        cache.set(cache_key, payload, ttl=600, tags=['config'])
+        resp = jsonify(payload)
+        resp.headers['X-Reign-Cache'] = 'MISS'
+        return resp, 200
     except Exception as e:
         return jsonify({
             "success": True,
@@ -54,6 +67,7 @@ def save_delivery_points():
         if points is not None:
             config.delivery_points_json = json.dumps(points)
             db.session.commit()
+            cache.invalidate_tag('config')
             return jsonify({
                 "success": True,
                 "message": "Delivery points updated successfully",
@@ -73,6 +87,7 @@ def delete_delivery_point(point_id):
         updated = [p for p in current if p.get('id') != point_id]
         config.delivery_points_json = json.dumps(updated)
         db.session.commit()
+        cache.invalidate_tag('config')
         return jsonify({
             "success": True,
             "message": f"Delivery point {point_id} deleted successfully",

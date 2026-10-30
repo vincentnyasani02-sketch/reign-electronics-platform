@@ -56,16 +56,20 @@ def create_app(config_class=Config):
         origins_list = [o.strip() for o in cors_origins.split(",") if o.strip()]
         CORS(app, resources={r"/api/*": {"origins": origins_list}}, supports_credentials=True)
 
-    # Storefront & Admin Portal Serving
+    from app.services.cache_service import cache
+    from app.services.http_efficiency import apply_compression, add_static_cache_headers
+
+    # Storefront & Admin Portal Serving with Gzip Compression
     @app.after_request
-    def add_ngrok_headers(response):
+    def post_process_response(response):
         response.headers["ngrok-skip-browser-warning"] = "1"
-        return response
+        return apply_compression(response)
 
     @app.route("/", methods=["GET"])
     def serve_index():
         if os.path.exists(os.path.join(FRONTEND_DIR, "index.html")):
-            return send_from_directory(FRONTEND_DIR, "index.html")
+            resp = send_from_directory(FRONTEND_DIR, "index.html")
+            return add_static_cache_headers(resp, "index.html")
         return jsonify({
             "service": "Reign Electronics & Mali Mali Unified API",
             "version": "1.0.0",
@@ -77,13 +81,15 @@ def create_app(config_class=Config):
     @app.route("/admin", methods=["GET"])
     @app.route("/admin/", methods=["GET"])
     def serve_admin():
-        return send_from_directory(os.path.join(FRONTEND_DIR, "admin"), "index.html")
+        resp = send_from_directory(os.path.join(FRONTEND_DIR, "admin"), "index.html")
+        return add_static_cache_headers(resp, "index.html")
 
     @app.route("/admin/<path:filename>", methods=["GET"])
     def serve_admin_files(filename):
         admin_dir = os.path.join(FRONTEND_DIR, "admin")
         if os.path.exists(os.path.join(admin_dir, filename)):
-            return send_from_directory(admin_dir, filename)
+            resp = send_from_directory(admin_dir, filename)
+            return add_static_cache_headers(resp, filename)
         return jsonify({"success": False, "error": "Admin page not found"}), 404
 
     @app.route("/downloads/<path:filename>", methods=["GET"])
@@ -91,7 +97,8 @@ def create_app(config_class=Config):
         downloads_dir = os.path.join(FRONTEND_DIR, "downloads")
         if os.path.exists(os.path.join(downloads_dir, filename)):
             mimetype = "application/vnd.android.package-archive" if filename.endswith(".apk") else None
-            return send_from_directory(downloads_dir, filename, mimetype=mimetype, as_attachment=False)
+            resp = send_from_directory(downloads_dir, filename, mimetype=mimetype, as_attachment=False)
+            return add_static_cache_headers(resp, filename)
         return jsonify({"success": False, "error": "Download file not found"}), 404
 
     @app.route("/robots.txt", methods=["GET"])
@@ -106,9 +113,11 @@ def create_app(config_class=Config):
         if filename.startswith("api/"):
             return jsonify({"success": False, "error": "Endpoint not found"}), 404
         if os.path.exists(os.path.join(FRONTEND_DIR, filename)):
-            return send_from_directory(FRONTEND_DIR, filename)
+            resp = send_from_directory(FRONTEND_DIR, filename)
+            return add_static_cache_headers(resp, filename)
         if os.path.exists(os.path.join(FRONTEND_DIR, "index.html")):
-            return send_from_directory(FRONTEND_DIR, "index.html")
+            resp = send_from_directory(FRONTEND_DIR, "index.html")
+            return add_static_cache_headers(resp, "index.html")
         return jsonify({"success": False, "error": "File not found"}), 404
 
     @app.route("/api/health", methods=["GET"])
@@ -117,6 +126,7 @@ def create_app(config_class=Config):
             "status": "healthy",
             "service": "Reign Electronics & Mali Mali Unified API",
             "database": app.config['DB_ENGINE'],
+            "cache": cache.stats(),
             "clients": [
                 "Web Storefront & Admin Portal",
                 "Reign Electronics Android App",
@@ -136,6 +146,7 @@ def create_app(config_class=Config):
     from app.routes.app_config_routes import app_config_bp
     from app.routes.cart_routes import cart_bp
     from app.routes.delivery_points_routes import delivery_points_bp
+    from app.routes.cache_routes import cache_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(product_bp, url_prefix="/api/products")
@@ -148,6 +159,7 @@ def create_app(config_class=Config):
     app.register_blueprint(app_config_bp, url_prefix="/api/app-config")
     app.register_blueprint(cart_bp, url_prefix="/api/cart")
     app.register_blueprint(delivery_points_bp, url_prefix="/api/delivery-points")
+    app.register_blueprint(cache_bp, url_prefix="/api/cache")
 
     # Auto-create tables for all registered models if they don't exist
     with app.app_context():

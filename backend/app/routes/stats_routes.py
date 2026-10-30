@@ -3,11 +3,19 @@ from app import db
 from app.models.order import Order
 from app.models.product import Product
 from app.models.repair import RepairTicket
+from app.services.cache_service import cache
 
 stats_bp = Blueprint('stats', __name__)
 
 @stats_bp.route('/dashboard', methods=['GET'])
 def get_dashboard_metrics():
+    cache_key = "stats:dashboard"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        resp = jsonify(cached)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     # Total revenue
     total_revenue = db.session.query(db.func.sum(Order.total_amount)).filter(
         (db.cast(Order.payment_status, db.String).ilike('%PAID%')) |
@@ -30,7 +38,7 @@ def get_dashboard_metrics():
     branches_count = StoreBranch.query.filter(StoreBranch.is_active == True).count()
     categories_count = Category.query.count()
 
-    return jsonify({
+    payload = {
         "success": True,
         "metrics": {
             "totalRevenue": float(total_revenue),
@@ -46,4 +54,9 @@ def get_dashboard_metrics():
         "recentOrders": [o.to_dict() for o in recent_orders],
         "recentRepairs": [r.to_dict() for r in recent_repairs],
         "topSelling": [p.to_dict() for p in top_products]
-    }), 200
+    }
+
+    cache.set(cache_key, payload, ttl=30, tags=['stats'])
+    resp = jsonify(payload)
+    resp.headers['X-Reign-Cache'] = 'MISS'
+    return resp, 200

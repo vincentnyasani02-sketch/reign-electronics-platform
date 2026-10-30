@@ -2,6 +2,7 @@ import json
 from flask import Blueprint, request, jsonify
 from app import db
 from app.models.app_config import AppConfig
+from app.services.cache_service import cache
 
 app_config_bp = Blueprint('app_config', __name__)
 
@@ -9,11 +10,22 @@ app_config_bp = Blueprint('app_config', __name__)
 @app_config_bp.route('/', methods=['GET'])
 def get_app_config():
     try:
+        cache_key = "config:app_config"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            resp = jsonify(cached)
+            resp.headers['X-Reign-Cache'] = 'HIT'
+            return resp, 200
+
         config = AppConfig.get_or_create()
-        return jsonify({
+        data = {
             "success": True,
             "config": config.to_dict()
-        }), 200
+        }
+        cache.set(cache_key, data, ttl=600, tags=['config'])
+        resp = jsonify(data)
+        resp.headers['X-Reign-Cache'] = 'MISS'
+        return resp, 200
     except Exception as e:
         return jsonify({
             "success": False,
@@ -43,6 +55,10 @@ def update_app_config():
             config.gateways_json = json.dumps(data['gateways'])
 
         db.session.commit()
+
+        # Invalidate config cache
+        cache.invalidate_tag('config')
+
         return jsonify({
             "success": True,
             "message": "App configuration saved successfully",

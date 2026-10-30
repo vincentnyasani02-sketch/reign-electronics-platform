@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify
 from app import db
 from app.models.order import Order, OrderItem
 from app.models.product import Product
+from app.services.cache_service import cache
 
 order_bp = Blueprint('orders', __name__)
 
@@ -131,6 +132,7 @@ def create_order():
             db.session.add(order_item)
 
     db.session.commit()
+    cache.invalidate_tag('stats')
 
     return jsonify({
         "success": True,
@@ -165,6 +167,7 @@ def update_order_status(order_id):
         order.proof_of_delivery_uri = data['proofOfDeliveryUri']
 
     db.session.commit()
+    cache.invalidate_tag('stats')
     return jsonify({"success": True, "message": "Order status updated", "order": order.to_dict()}), 200
 
 @order_bp.route('/pos-checkout', methods=['POST'])

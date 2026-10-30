@@ -1,8 +1,9 @@
 import json
 import uuid
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, Response
 from app import db
 from app.models.product import Product
+from app.services.cache_service import cache
 
 product_bp = Blueprint('products', __name__)
 
@@ -11,6 +12,30 @@ def get_products():
     category = request.args.get('category')
     search = request.args.get('search')
     in_stock_only = request.args.get('inStock')
+
+    # Retrieve version stamp for cache validation and ETag
+    latest_product = Product.query.order_by(Product.updated_at.desc().nullslast(), Product.created_at.desc()).first()
+    latest_update = (latest_product.updated_at or latest_product.created_at) if latest_product else None
+    version_str = str(int(latest_update.timestamp())) if latest_update else "1"
+
+    # Fast HTTP 304 Not Modified validation (0ms, 0 payload)
+    client_etag = request.headers.get('If-None-Match')
+    if not search and client_etag and client_etag.strip() in (f'"{version_str}"', version_str):
+        res = Response(status=304)
+        res.headers['ETag'] = f'"{version_str}"'
+        res.headers['Cache-Control'] = 'public, max-age=60, stale-while-revalidate=120'
+        res.headers['X-Reign-Cache'] = '304-NOT-MODIFIED'
+        return res
+
+    # Fast in-memory cache lookup
+    cache_key = f"products:list:{category}:{search}:{in_stock_only}:{version_str}"
+    cached_payload = cache.get(cache_key)
+    if cached_payload is not None:
+        response = jsonify(cached_payload)
+        response.headers['ETag'] = f'"{version_str}"'
+        response.headers['Cache-Control'] = 'public, max-age=60, stale-while-revalidate=120'
+        response.headers['X-Reign-Cache'] = 'HIT'
+        return response, 200
 
     query = Product.query
 
@@ -30,65 +55,118 @@ def get_products():
         query = query.filter(Product.in_stock == True)
 
     products = query.order_by(Product.sales.desc(), Product.created_at.desc()).all()
-    latest_update = max([p.updated_at or p.created_at for p in products]) if products else None
-    version_str = str(int(latest_update.timestamp())) if latest_update else "1"
 
-    response = jsonify({
+    payload = {
         "success": True,
         "count": len(products),
         "version": version_str,
         "lastUpdated": latest_update.isoformat() if latest_update else None,
         "products": [p.to_dict() for p in products]
-    })
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    }
+
+    # Cache payload with 'products' tag for instant invalidation on writes
+    cache.set(cache_key, payload, ttl=120, tags=['products'])
+
+    response = jsonify(payload)
     response.headers['ETag'] = f'"{version_str}"'
+    response.headers['Cache-Control'] = 'public, max-age=60, stale-while-revalidate=120'
+    response.headers['X-Reign-Cache'] = 'MISS'
     return response, 200
 
 @product_bp.route('/sync-status', methods=['GET'])
 def get_sync_status():
+    cache_key = "products:sync-status"
+    cached_sync = cache.get(cache_key)
+    if cached_sync is not None:
+        resp = jsonify(cached_sync)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     total_count = Product.query.count()
     latest_product = Product.query.order_by(Product.updated_at.desc().nullslast(), Product.created_at.desc()).first()
     latest_update = (latest_product.updated_at or latest_product.created_at) if latest_product else None
     version_str = str(int(latest_update.timestamp())) if latest_update else "1"
 
-    return jsonify({
+    data = {
         "success": True,
         "count": total_count,
         "version": version_str,
         "lastUpdated": latest_update.isoformat() if latest_update else None
-    }), 200
+    }
+    cache.set(cache_key, data, ttl=30, tags=['products'])
+    resp = jsonify(data)
+    resp.headers['X-Reign-Cache'] = 'MISS'
+    return resp, 200
 
 @product_bp.route('/categories', methods=['GET'])
 def get_categories():
+    cache_key = "products:categories"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        resp = jsonify(cached)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     from app.models.category import Category
     cats = Category.query.order_by(Category.display_order.asc()).all()
     if cats:
-        return jsonify({
+        data = {
             "success": True,
             "count": len(cats),
             "categories": [c.to_dict() for c in cats]
-        }), 200
+        }
+        cache.set(cache_key, data, ttl=300, tags=['products', 'categories'])
+        resp = jsonify(data)
+        resp.headers['X-Reign-Cache'] = 'MISS'
+        return resp, 200
 
     categories = db.session.query(Product.category, db.func.count(Product.id)).group_by(Product.category).all()
     results = [{"category": cat, "productCount": count} for cat, count in categories]
-    return jsonify({"success": True, "categories": results}), 200
+    data = {"success": True, "categories": results}
+    cache.set(cache_key, data, ttl=300, tags=['products', 'categories'])
+    resp = jsonify(data)
+    resp.headers['X-Reign-Cache'] = 'MISS'
+    return resp, 200
 
 @product_bp.route('/branches', methods=['GET'])
 def get_branches():
+    cache_key = "products:branches"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        resp = jsonify(cached)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     from app.models.branch import StoreBranch
     branches = StoreBranch.query.filter_by(is_active=True).all()
-    return jsonify({
+    data = {
         "success": True,
         "count": len(branches),
         "branches": [b.to_dict() for b in branches]
-    }), 200
+    }
+    cache.set(cache_key, data, ttl=600, tags=['branches'])
+    resp = jsonify(data)
+    resp.headers['X-Reign-Cache'] = 'MISS'
+    return resp, 200
 
 @product_bp.route('/<product_id>', methods=['GET'])
 def get_product(product_id):
+    cache_key = f"product:item:{product_id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        resp = jsonify(cached)
+        resp.headers['X-Reign-Cache'] = 'HIT'
+        return resp, 200
+
     product = Product.query.filter((db.cast(Product.id, db.String) == str(product_id)) | (Product.sku == str(product_id))).first()
     if not product:
         return jsonify({"success": False, "error": "Product not found"}), 404
-    return jsonify({"success": True, "product": product.to_dict()}), 200
+
+    data = {"success": True, "product": product.to_dict()}
+    cache.set(cache_key, data, ttl=180, tags=['products'])
+    resp = jsonify(data)
+    resp.headers['X-Reign-Cache'] = 'MISS'
+    return resp, 200
 
 @product_bp.route('', methods=['POST'])
 def create_product():
@@ -127,6 +205,9 @@ def create_product():
 
     db.session.add(product)
     db.session.commit()
+
+    # Invalidate cache for products and dashboard stats
+    cache.invalidate_tags('products', 'stats')
 
     return jsonify({
         "success": True,
@@ -172,6 +253,10 @@ def update_product(product_id):
         product.specs_json = json.dumps(data['specs'])
 
     db.session.commit()
+
+    # Invalidate cache
+    cache.invalidate_tags('products', 'stats')
+
     return jsonify({"success": True, "message": "Product updated", "product": product.to_dict()}), 200
 
 @product_bp.route('/<product_id>/toggle-offer', methods=['POST'])
@@ -184,17 +269,19 @@ def toggle_product_offer(product_id):
     product.is_deal_of_day = not product.is_deal_of_day
 
     if product.is_deal_of_day:
-        # If toggled on and no original price exists, make original price 20% higher by default
         if not product.original_price or product.original_price <= product.price:
             product.original_price = round(product.price * 1.25, -1)
         if not product.badge:
             product.badge = "Flash Sale"
     else:
-        # If toggled off
         if product.badge == "Flash Sale":
             product.badge = None
 
     db.session.commit()
+
+    # Invalidate cache
+    cache.invalidate_tags('products', 'stats')
+
     return jsonify({
         "success": True,
         "message": f"Product '{product.title}' {'placed ON OFFER' if product.is_deal_of_day else 'removed from offers'}",
@@ -210,4 +297,8 @@ def delete_product(product_id):
 
     db.session.delete(product)
     db.session.commit()
+
+    # Invalidate cache
+    cache.invalidate_tags('products', 'stats')
+
     return jsonify({"success": True, "message": "Product deleted successfully"}), 200
