@@ -197,8 +197,8 @@ def create_product():
         rating=float(data.get('rating', 4.8)),
         reviews_count=int(data.get('reviewsCount', 24)),
         badge=data.get('badge'),
-        short_description=data.get('shortDescription', title),
-        full_description=data.get('fullDescription', title),
+        short_description=data.get('shortDescription') or data.get('description') or title,
+        full_description=data.get('fullDescription') or data.get('description') or title,
         specs_json=json.dumps(data.get('specs', {}))
     )
     product.update_stock_status()
@@ -245,6 +245,9 @@ def update_product(product_id):
         product.is_featured = bool(val)
     if 'brand' in data:
         product.brand = data['brand']
+    if 'description' in data:
+        product.short_description = data['description']
+        product.full_description = data['description']
     if 'shortDescription' in data:
         product.short_description = data['shortDescription']
     if 'fullDescription' in data:
@@ -252,9 +255,11 @@ def update_product(product_id):
     if 'specs' in data:
         product.specs_json = json.dumps(data['specs'])
 
+    from datetime import datetime
+    product.updated_at = datetime.utcnow()
     db.session.commit()
 
-    # Invalidate cache
+    # Invalidate cache for products and dashboard stats
     cache.invalidate_tags('products', 'stats')
 
     return jsonify({"success": True, "message": "Product updated", "product": product.to_dict()}), 200
