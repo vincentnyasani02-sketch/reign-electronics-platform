@@ -230,7 +230,9 @@ def get_rider_orders():
         "orders": [o.to_dict() for o in orders]
     }), 200
 
+@rider_bp.route('', methods=['GET'])
 @rider_bp.route('/list', methods=['GET'])
+@rider_bp.route('/dashboard', methods=['GET'])
 def list_all_riders():
     """Lists all registered delivery riders with live status (Online/Offline)"""
     riders = RiderProfile.query.order_by(RiderProfile.is_online.desc(), RiderProfile.name.asc()).all()

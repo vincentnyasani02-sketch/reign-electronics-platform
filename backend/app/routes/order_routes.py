@@ -132,7 +132,7 @@ def create_order():
             db.session.add(order_item)
 
     db.session.commit()
-    cache.invalidate_tag('stats')
+    cache.invalidate_tags('products', 'stats')
 
     return jsonify({
         "success": True,

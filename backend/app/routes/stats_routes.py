@@ -7,6 +7,7 @@ from app.services.cache_service import cache
 
 stats_bp = Blueprint('stats', __name__)
 
+@stats_bp.route('', methods=['GET'])
 @stats_bp.route('/dashboard', methods=['GET'])
 def get_dashboard_metrics():
     cache_key = "stats:dashboard"

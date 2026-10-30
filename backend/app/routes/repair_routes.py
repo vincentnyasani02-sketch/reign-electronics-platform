@@ -70,7 +70,7 @@ def create_repair():
     customer_name = data.get('customer') or data.get('customerName')
     phone = data.get('phone')
     device_name = data.get('device') or data.get('deviceName')
-    fault = data.get('fault') or data.get('issueDescription')
+    fault = data.get('fault') or data.get('issueDescription') or data.get('issue') or data.get('problem')
 
     if not customer_name or not phone or not device_name or not fault:
         return jsonify({"success": False, "error": "Customer name, phone, device, and fault description are required"}), 400

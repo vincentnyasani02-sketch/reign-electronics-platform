@@ -90,6 +90,7 @@ def register():
         email=email,
         phone=phone or None,
         role=role if role in ['customer', 'admin', 'rider', 'technician'] else 'customer',
+        loyalty_points=150,
         delivery_address=data.get('deliveryAddress', 'Molo Town, Nakuru County, Kenya')
     )
     new_user.set_password(password)
