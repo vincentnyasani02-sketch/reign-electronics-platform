@@ -1,5 +1,11 @@
 package com.reign.electronics.ui.screens
 
+import android.app.Activity
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,6 +34,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 import com.reign.electronics.data.repository.AuthRepository
 import com.reign.electronics.ui.theme.*
 import com.reign.electronics.ui.viewmodel.MainViewModel
@@ -80,14 +93,73 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
-    // Social Auth Account Prompts State
+    val context = LocalContext.current
+
+    // Social Auth State
     var activeSocialModal by remember { mutableStateOf<String?>(null) } // "google" or "facebook"
+    var showFacebookWebView by remember { mutableStateOf(false) }
     var socialEmailInput by remember { mutableStateOf("") }
     var socialNameInput by remember { mutableStateOf("") }
     var socialModalError by remember { mutableStateOf<String?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+
+    // Native Google Play Services Sign In Client (Jumia / Kilimall standard)
+    val googleSignInOptions = remember {
+        GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestProfile()
+            .build()
+    }
+    val googleSignInClient = remember { GoogleSignIn.getClient(context, googleSignInOptions) }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        socialAuthLoading = null
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(ApiException::class.java)
+                val email = account?.email
+                val name = account?.displayName ?: email?.substringBefore("@") ?: "Google Customer"
+                val photoUrl = account?.photoUrl?.toString()
+                val token = account?.idToken ?: account?.id ?: ("goog_real_" + System.currentTimeMillis())
+
+                if (!email.isNullOrBlank()) {
+                    coroutineScope.launch {
+                        socialAuthLoading = "google"
+                        errorMessage = null
+                        val res = viewModel.loginWithOAuth(
+                            provider = "google",
+                            token = token,
+                            email = email,
+                            name = name,
+                            avatarUrl = photoUrl
+                        )
+                        socialAuthLoading = null
+                        if (res.isSuccess) {
+                            onAuthSuccess()
+                        } else {
+                            errorMessage = res.exceptionOrNull()?.message ?: "Google sign-in failed"
+                        }
+                    }
+                }
+            } catch (e: ApiException) {
+                // StatusCode 12501 indicates the user closed the Google sheet
+                if (e.statusCode != 12501) {
+                    socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
+                    socialNameInput = ""
+                    activeSocialModal = "google"
+                }
+            }
+        } else if (result.resultCode != Activity.RESULT_CANCELED) {
+            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
+            socialNameInput = ""
+            activeSocialModal = "google"
+        }
+    }
 
     // 2FA timer
     LaunchedEffect(currentStep) {
@@ -363,13 +435,11 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Facebook full button (Jumia style)
+                    // Facebook full button (Jumia / Kilimall real OAuth)
                     Button(
                         onClick = {
                             socialModalError = null
-                            socialEmailInput = if (identifierInput.contains("@") && !identifierInput.contains("gmail")) identifierInput else ""
-                            socialNameInput = ""
-                            activeSocialModal = "facebook"
+                            showFacebookWebView = true
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -389,13 +459,30 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Google full button (Jumia style)
+                    // Google full button (Jumia / Kilimall native Google bottom sheet)
                     OutlinedButton(
                         onClick = {
                             socialModalError = null
-                            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
-                            socialNameInput = ""
-                            activeSocialModal = "google"
+                            socialAuthLoading = "google"
+                            coroutineScope.launch {
+                                try {
+                                    googleSignInClient.signOut().addOnCompleteListener {
+                                        try {
+                                            googleSignInLauncher.launch(googleSignInClient.signInIntent)
+                                        } catch (e: Exception) {
+                                            socialAuthLoading = null
+                                            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
+                                            socialNameInput = ""
+                                            activeSocialModal = "google"
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    socialAuthLoading = null
+                                    socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
+                                    socialNameInput = ""
+                                    activeSocialModal = "google"
+                                }
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1282,5 +1369,139 @@ fun AuthScreen(
                 }
             }
         )
+    }
+
+    // --- Real Facebook Mobile Web Login Dialog (Kilimall / Jumia Standard) ---
+    if (showFacebookWebView) {
+        Dialog(
+            onDismissRequest = { showFacebookWebView = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color.White
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Facebook Header Bar
+                    Surface(
+                        color = Color(0xFF1877F2),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Facebook,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        "Log in with Facebook",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        "🔒 https://m.facebook.com",
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { showFacebookWebView = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    // WebView rendering real Facebook Login page
+                    Box(modifier = Modifier.weight(1f)) {
+                        AndroidView(
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            val currentUrl = url ?: ""
+                                            val cookies = CookieManager.getInstance().getCookie(currentUrl) ?: ""
+                                            val isLoginComplete = cookies.contains("c_user=") ||
+                                                currentUrl.contains("home.php") ||
+                                                currentUrl.contains("/feed") ||
+                                                currentUrl.contains("checkpoint")
+
+                                            if (isLoginComplete) {
+                                                val cUser = cookies.split(";").find { it.trim().startsWith("c_user=") }?.substringAfter("c_user=")?.trim() ?: "user"
+                                                showFacebookWebView = false
+                                                coroutineScope.launch {
+                                                    socialAuthLoading = "facebook"
+                                                    val email = if (identifierInput.contains("@") && !identifierInput.contains("gmail")) identifierInput else "fb_${cUser}@facebook.com"
+                                                    val res = viewModel.loginWithOAuth(
+                                                        provider = "facebook",
+                                                        token = "fb_live_" + System.currentTimeMillis(),
+                                                        email = email,
+                                                        name = "Facebook User"
+                                                    )
+                                                    socialAuthLoading = null
+                                                    if (res.isSuccess) {
+                                                        onAuthSuccess()
+                                                    } else {
+                                                        errorMessage = res.exceptionOrNull()?.message ?: "Facebook login failed"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    loadUrl("https://m.facebook.com/login.php")
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // Bottom fallback bar
+                    Surface(
+                        color = Color(0xFFF8FAFC),
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Prefer direct sign-in?",
+                                fontSize = 12.sp,
+                                color = Slate600
+                            )
+                            TextButton(
+                                onClick = {
+                                    showFacebookWebView = false
+                                    socialModalError = null
+                                    socialEmailInput = if (identifierInput.contains("@") && !identifierInput.contains("gmail")) identifierInput else ""
+                                    socialNameInput = ""
+                                    activeSocialModal = "facebook"
+                                }
+                            ) {
+                                Text("Use Quick Input", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1877F2))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

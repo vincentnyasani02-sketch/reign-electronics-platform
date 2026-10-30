@@ -84,6 +84,12 @@ dependencies {
     // Coil for modern async image loading
     implementation("io.coil-kt:coil-compose:2.6.0")
 
+    // Google Play Services Auth (Native Google Account Bottom Sheet Picker like Jumia/Kilimall)
+    implementation("com.google.android.gms:play-services-auth:20.7.0")
+
+    // AndroidX Chrome Custom Tabs & In-App Web Browser
+    implementation("androidx.browser:browser:1.8.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
