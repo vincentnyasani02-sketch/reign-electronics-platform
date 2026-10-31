@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.reign.electronics.data.model.RepairIntakeMethod
 import com.reign.electronics.data.model.RepairStage
 import com.reign.electronics.data.model.RepairTicket
 import com.reign.electronics.ui.theme.*
@@ -105,6 +108,36 @@ fun RepairProgressCard(
                 lineHeight = 20.sp,
                 modifier = Modifier.padding(top = 2.dp)
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Intake Handover Option Badge
+            val isRider = ticket.intakeMethod == RepairIntakeMethod.RIDER_PICKUP
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isRider) Color(0xFFFFF7ED) else Color(0xFFF0FDF4))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isRider) Icons.Default.TwoWheeler else Icons.Default.Storefront,
+                    contentDescription = null,
+                    tint = if (isRider) ReignOrange else Color(0xFF16A34A),
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isRider) {
+                        "Rider Pick-up: ${if (ticket.pickupAddress.isNotBlank()) ticket.pickupAddress else "Customer Doorstep"}"
+                    } else {
+                        "Drop-off at Station (48 Tech Ave Flagship Hub)"
+                    },
+                    fontSize = 12.sp,
+                    color = if (isRider) ReignOrange else Color(0xFF16A34A),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 

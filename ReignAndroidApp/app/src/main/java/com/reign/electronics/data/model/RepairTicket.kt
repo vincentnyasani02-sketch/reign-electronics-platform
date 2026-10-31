@@ -7,6 +7,19 @@ enum class RepairStage(val displayName: String, val stepIndex: Int) {
     COMPLETED("Completed & Handed Over", 3)
 }
 
+enum class RepairIntakeMethod(val displayName: String, val badge: String, val description: String) {
+    DROP_OFF(
+        "Drop off at Pick-up Station",
+        "Station Drop-off",
+        "Self drop-off at Reign Flagship Center (48 Tech Ave Flagship Hub)"
+    ),
+    RIDER_PICKUP(
+        "Request Rider Pick-up",
+        "Rider Pick-up",
+        "A certified Reign Rider will come collect your device from your doorstep"
+    )
+}
+
 data class RepairTicket(
     val ticketId: String,
     val customerName: String,
@@ -17,5 +30,7 @@ data class RepairTicket(
     val technicianName: String,
     val estimatedCost: Double,
     val dateCreated: String,
-    val estimatedCompletionDate: String
+    val estimatedCompletionDate: String,
+    val intakeMethod: RepairIntakeMethod = RepairIntakeMethod.DROP_OFF,
+    val pickupAddress: String = ""
 )

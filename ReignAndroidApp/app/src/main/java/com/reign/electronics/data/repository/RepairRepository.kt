@@ -72,6 +72,14 @@ object RepairRepository {
                             "COMPLETED" -> RepairStage.COMPLETED
                             else -> RepairStage.DIAGNOSTIC
                         }
+                        val rawIntake = obj.optString("intakeMethod", "DROP_OFF").uppercase()
+                        val intakeEnum = if (rawIntake.contains("RIDER")) {
+                            com.reign.electronics.data.model.RepairIntakeMethod.RIDER_PICKUP
+                        } else {
+                            com.reign.electronics.data.model.RepairIntakeMethod.DROP_OFF
+                        }
+                        val pickupLoc = obj.optString("pickupAddress", "")
+
                         remoteTickets.add(
                             RepairTicket(
                                 ticketId = obj.optString("ticketId", "REP-100"),
@@ -83,7 +91,9 @@ object RepairRepository {
                                 technicianName = obj.optString("technicianName", "Marcus Vance"),
                                 estimatedCost = obj.optDouble("estimatedCost", 0.0),
                                 dateCreated = obj.optString("dateCreated", "Today"),
-                                estimatedCompletionDate = obj.optString("estimatedCompletionDate", "2-3 Days")
+                                estimatedCompletionDate = obj.optString("estimatedCompletionDate", "2-3 Days"),
+                                intakeMethod = intakeEnum,
+                                pickupAddress = pickupLoc
                             )
                         )
                     }
@@ -113,7 +123,9 @@ object RepairRepository {
         customerName: String,
         phone: String,
         deviceName: String,
-        issueDescription: String
+        issueDescription: String,
+        intakeMethod: com.reign.electronics.data.model.RepairIntakeMethod = com.reign.electronics.data.model.RepairIntakeMethod.DROP_OFF,
+        pickupAddress: String = ""
     ): RepairTicket {
         val newId = "REP-${(100..999).random()}"
         val ticket = RepairTicket(
@@ -126,7 +138,9 @@ object RepairRepository {
             technicianName = "Marcus Vance (Senior Tech)",
             estimatedCost = 3500.00,
             dateCreated = "Today",
-            estimatedCompletionDate = "3-4 Business Days"
+            estimatedCompletionDate = "3-4 Business Days",
+            intakeMethod = intakeMethod,
+            pickupAddress = pickupAddress
         )
         sampleTickets.add(0, ticket)
 
@@ -147,6 +161,8 @@ object RepairRepository {
                     put("technician", ticket.technicianName)
                     put("technicianName", ticket.technicianName)
                     put("stage", "DIAGNOSTIC")
+                    put("intakeMethod", if (intakeMethod == com.reign.electronics.data.model.RepairIntakeMethod.RIDER_PICKUP) "RIDER_PICKUP" else "DROP_OFF")
+                    put("pickupAddress", pickupAddress)
                 }
                 ApiClient.post("/repairs", json.toString())
             } catch (e: Exception) {

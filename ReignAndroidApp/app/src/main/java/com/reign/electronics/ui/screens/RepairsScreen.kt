@@ -23,10 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import com.reign.electronics.data.model.RepairIntakeMethod
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -273,17 +277,137 @@ fun RepairsScreen(
                             )
                             Spacer(modifier = Modifier.height(14.dp))
 
+                            Text(
+                                text = "Device Intake & Handover Option:",
+                                color = Slate900,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Option 1: Drop off at pick up station
+                                val isDropOff = selectedIntakeMethod == RepairIntakeMethod.DROP_OFF
+                                Card(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedIntakeMethod = RepairIntakeMethod.DROP_OFF },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isDropOff) Color(0xFFF0FDF4) else Color(0xFFF8FAFC)
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = if (isDropOff) 2.dp else 1.dp,
+                                        color = if (isDropOff) Color(0xFF16A34A) else Slate200
+                                    )
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Storefront,
+                                                contentDescription = null,
+                                                tint = if (isDropOff) Color(0xFF16A34A) else Slate400,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Drop-off Station",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isDropOff) Color(0xFF16A34A) else Slate900
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Drop device at 48 Tech Ave Flagship Hub",
+                                            fontSize = 11.sp,
+                                            color = Slate500,
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+                                }
+
+                                // Option 2: Request Rider Pick-up
+                                val isRider = selectedIntakeMethod == RepairIntakeMethod.RIDER_PICKUP
+                                Card(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedIntakeMethod = RepairIntakeMethod.RIDER_PICKUP },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isRider) Color(0xFFFFF7ED) else Color(0xFFF8FAFC)
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = if (isRider) 2.dp else 1.dp,
+                                        color = if (isRider) ReignOrange else Slate200
+                                    )
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.TwoWheeler,
+                                                contentDescription = null,
+                                                tint = if (isRider) ReignOrange else Slate400,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Request Rider",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isRider) ReignOrange else Slate900
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Rider dispatched to collect from doorstep",
+                                            fontSize = 11.sp,
+                                            color = Slate500,
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (selectedIntakeMethod == RepairIntakeMethod.RIDER_PICKUP) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = pickupAddress,
+                                    onValueChange = { pickupAddress = it },
+                                    label = { Text("Pick-up Location / Building / Estate") },
+                                    placeholder = { Text("e.g. Kilimani, Wood Avenue, Flat 4B") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = ReignOrange)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    singleLine = true
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
                             Button(
                                 onClick = {
                                     if (deviceModel.isNotBlank() && issueDesc.isNotBlank()) {
+                                        if (selectedIntakeMethod == RepairIntakeMethod.RIDER_PICKUP && pickupAddress.isBlank()) {
+                                            viewModel.showSnackbar("Please enter your doorstep pick-up address.")
+                                            return@Button
+                                        }
                                         viewModel.bookRepair(
                                             customerName,
                                             customerPhone,
                                             deviceModel,
-                                            issueDesc
+                                            issueDesc,
+                                            selectedIntakeMethod,
+                                            if (selectedIntakeMethod == RepairIntakeMethod.RIDER_PICKUP) pickupAddress else "Reign Flagship Center (48 Tech Ave)"
                                         )
                                         deviceModel = ""
                                         issueDesc = ""
+                                        pickupAddress = ""
                                         showBookingForm = false
                                     } else {
                                         viewModel.showSnackbar("Please enter device model and fault description.")
@@ -294,7 +418,7 @@ fun RepairsScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text(
-                                    text = "Submit Repair Request",
+                                    text = if (selectedIntakeMethod == RepairIntakeMethod.RIDER_PICKUP) "Request Rider & Submit Ticket" else "Submit Pick-up Station Drop-off Ticket",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )

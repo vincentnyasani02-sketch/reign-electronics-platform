@@ -416,8 +416,11 @@ object ProductRepository {
     // Network Connectivity State
     val isOnline: StateFlow<Boolean> = NetworkMonitor.isOnline
 
-    // Dynamic Live Products Flow
-    val liveProducts = MutableStateFlow<List<Product>>(initialProducts)
+    // Server Live Connection State
+    val isServerConnected = MutableStateFlow<Boolean>(false)
+
+    // Dynamic Live Products Flow - empty by default so no products appear when server is off
+    val liveProducts = MutableStateFlow<List<Product>>(emptyList())
 
     // Admin-uploaded LPG Gas cylinder image mappings
     val lpgCylinderImages = MutableStateFlow<Map<String, String>>(
@@ -435,24 +438,8 @@ object ProductRepository {
     fun init(context: Context) {
         prefs = context.getSharedPreferences("reign_product_store", Context.MODE_PRIVATE)
         ApiClient.init(context)
-        loadPersistedCatalog()
         loadPersistedLpgImages()
         syncWithBackend()
-    }
-
-    private fun loadPersistedCatalog() {
-        val json = prefs?.getString(PREFS_KEY_CACHED_CATALOG, null) ?: return
-        try {
-            val array = JSONArray(json)
-            if (array.length() > 0) {
-                val cached = parseProductsArray(array)
-                if (cached.isNotEmpty()) {
-                    liveProducts.value = cached
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
     }
 
     private fun saveCachedBackendProducts(products: List<Product>) {
@@ -534,16 +521,25 @@ object ProductRepository {
                     if (array.length() > 0) {
                         val remoteProducts = parseProductsArray(array)
                         liveProducts.value = remoteProducts
+                        isServerConnected.value = true
                         saveCachedBackendProducts(remoteProducts)
                         true
                     } else {
+                        liveProducts.value = emptyList()
+                        isServerConnected.value = true
                         false
                     }
                 } else {
+                    // Server returned error or is unreachable - clear products
+                    liveProducts.value = emptyList()
+                    isServerConnected.value = false
                     false
                 }
             } catch (e: Exception) {
-                Log.w("ProductRepository", "Backend sync deferred: ${e.message}")
+                // Server is completely off, connection refused or timeout - clear products
+                Log.w("ProductRepository", "Backend server offline or unreachable: ${e.message}")
+                liveProducts.value = emptyList()
+                isServerConnected.value = false
                 false
             }
         }

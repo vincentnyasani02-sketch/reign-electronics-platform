@@ -85,6 +85,17 @@ def create_repair():
     if stage in ['DIAGNOSTIC', 'IN REPAIR', 'READY FOR PICKUP', 'COMPLETED']:
         stage = stage.replace(' ', '_')
 
+    intake_method = data.get('intakeMethod') or data.get('intake_method') or 'DROP_OFF'
+    pickup_address = (data.get('pickupAddress') or data.get('pickup_address') or '').strip()
+    raw_notes = data.get('notes') or ''
+
+    if intake_method == 'RIDER_PICKUP':
+        intake_tag = f"[Intake: Rider Pick-up | Location: {pickup_address or 'Customer Address'}]"
+    else:
+        intake_tag = "[Intake: Station Drop-off (48 Tech Ave Flagship)]"
+
+    final_notes = f"{intake_tag} {raw_notes}".strip() if raw_notes else intake_tag
+
     new_repair = RepairTicket(
         ticket_id=ticket_id,
         customer_name=customer_name,
@@ -94,7 +105,7 @@ def create_repair():
         technician_name=technician,
         stage=stage,
         estimated_cost=cost,
-        notes=data.get('notes')
+        notes=final_notes
     )
 
     db.session.add(new_repair)

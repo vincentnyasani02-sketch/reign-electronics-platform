@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reign.electronics.data.model.CartItem
 import com.reign.electronics.data.model.Product
+import com.reign.electronics.data.model.RepairIntakeMethod
 import com.reign.electronics.data.model.RepairTicket
 import com.reign.electronics.data.model.User
 import com.reign.electronics.data.network.ApiClient
@@ -353,10 +354,17 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun bookRepair(name: String, phone: String, device: String, issue: String): RepairTicket {
-        val ticket = RepairRepository.submitNewRepair(name, phone, device, issue)
+    fun bookRepair(
+        name: String,
+        phone: String,
+        device: String,
+        issue: String,
+        intakeMethod: RepairIntakeMethod = RepairIntakeMethod.DROP_OFF,
+        pickupAddress: String = ""
+    ): RepairTicket {
+        val ticket = RepairRepository.submitNewRepair(name, phone, device, issue, intakeMethod, pickupAddress)
         _repairTickets.value = RepairRepository.getUserTickets()
-        showSnackbar("Repair ticket #${ticket.ticketId} booked successfully!")
+        showSnackbar("Repair #${ticket.ticketId} booked (${ticket.intakeMethod.badge})!")
         return ticket
     }
 

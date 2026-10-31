@@ -37,6 +37,14 @@ class RepairTicket(db.Model):
         created_str = self.date_created.strftime('%b %d, %Y') if self.date_created else ''
         completion_str = self.estimated_completion_date.strftime('%b %d, %Y') if self.estimated_completion_date else ''
 
+        intake_method = "RIDER_PICKUP" if "[Intake: Rider Pick-up" in (self.notes or "") else "DROP_OFF"
+        pickup_address = ""
+        if "[Intake: Rider Pick-up" in (self.notes or ""):
+            import re
+            match = re.search(r"Location:\s*([^\]]+)", self.notes or "")
+            if match:
+                pickup_address = match.group(1).strip()
+
         return {
             "id": self.ticket_id,
             "ticketId": self.ticket_id,
@@ -59,6 +67,9 @@ class RepairTicket(db.Model):
             "cost": self.estimated_cost,
             "estimatedCost": self.estimated_cost,
             "actualCost": self.actual_cost,
+            "intakeMethod": intake_method,
+            "intakeMethodDisplay": "Rider Pick-up" if intake_method == "RIDER_PICKUP" else "Pick-up Station Drop-off",
+            "pickupAddress": pickup_address,
             "date": created_str,
             "dateCreated": created_str,
             "estimatedCompletionDate": completion_str,
