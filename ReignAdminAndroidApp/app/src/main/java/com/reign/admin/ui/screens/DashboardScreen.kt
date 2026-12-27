@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,7 +35,11 @@ fun DashboardScreen(
     val stats by viewModel.stats.collectAsState()
     val orders by viewModel.orders.collectAsState()
     val products by viewModel.products.collectAsState()
+    val riders by viewModel.riders.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     val isConnected by viewModel.isServerConnected.collectAsState()
+
+    val lowStockProducts = products.filter { it.stock in 1..5 }
 
     LazyColumn(
         modifier = Modifier
@@ -65,8 +71,14 @@ fun DashboardScreen(
                             color = TextWhite
                         )
                         Text(
-                            text = "Flagship Store & Workshop Operations",
+                            text = "${currentUser?.name ?: "Marcus Vance"} (${currentUser?.role ?: "SUPER_ADMIN"})",
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TechOrange
+                        )
+                        Text(
+                            text = "Hub: ${currentUser?.branch ?: "48 Tech Ave Flagship"}",
+                            fontSize = 11.sp,
                             color = TextMuted
                         )
                     }
@@ -77,7 +89,7 @@ fun DashboardScreen(
                         border = BorderStroke(1.dp, if (isConnected) SuccessGreen else DangerRed)
                     ) {
                         Text(
-                            text = if (isConnected) "● Server Online" else "● Server Offline",
+                            text = if (isConnected) "● Server Live" else "● Server Offline",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isConnected) SuccessGreen else DangerRed,
@@ -98,7 +110,7 @@ fun DashboardScreen(
                     StatCard(
                         title = "Gross Revenue",
                         value = "KSh ${stats.totalRevenue.toInt()}",
-                        subtitle = "+14.2% vs last week",
+                        subtitle = "Online & store gross",
                         icon = Icons.Default.Payments,
                         accentColor = EmeraldPrimary,
                         modifier = Modifier.weight(1f)
@@ -106,7 +118,7 @@ fun DashboardScreen(
                     StatCard(
                         title = "Customer Orders",
                         value = "${stats.totalOrdersCount}",
-                        subtitle = "Online & POS orders",
+                        subtitle = "${orders.count { it.status == "PENDING" }} pending dispatch",
                         icon = Icons.Default.ShoppingBag,
                         accentColor = TechOrange,
                         modifier = Modifier.weight(1f)
@@ -118,17 +130,17 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatCard(
-                        title = "Active Repairs",
+                        title = "Diagnostic Repairs",
                         value = "${stats.activeRepairsCount}",
-                        subtitle = "Diagnostic & Work bench",
+                        subtitle = "Active in lab queue",
                         icon = Icons.Default.Build,
                         accentColor = TechBlue,
                         modifier = Modifier.weight(1f)
                     )
                     StatCard(
                         title = "Low Stock Alerts",
-                        value = "${stats.lowStockCount}",
-                        subtitle = "Need warehouse re-order",
+                        value = "${lowStockProducts.size}",
+                        subtitle = "Items $\\le$ 5 units",
                         icon = Icons.Default.Warning,
                         accentColor = DangerRed,
                         modifier = Modifier.weight(1f)
@@ -137,152 +149,174 @@ fun DashboardScreen(
             }
         }
 
-        // Quick Action Shortcuts Bar
+        // Quick Action Bar
         item {
-            Text(
-                text = "QUICK ACTIONS",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, BorderDark),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                QuickActionButton(
-                    title = "New POS Sale",
-                    icon = Icons.Default.PointOfSale,
-                    color = EmeraldPrimary,
-                    modifier = Modifier.weight(1f)
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    onNavigateTab("pos")
-                }
+                    Text(
+                        text = "QUICK OPERATIONS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMuted
+                    )
 
-                QuickActionButton(
-                    title = "Add Product",
-                    icon = Icons.Default.AddCircle,
-                    color = TechOrange,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    viewModel.showAddProductDialog.value = true
-                }
-
-                QuickActionButton(
-                    title = "Log Repair",
-                    icon = Icons.Default.Handyman,
-                    color = TechBlue,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    viewModel.showAddRepairDialog.value = true
-                }
-
-                QuickActionButton(
-                    title = "Sync DB",
-                    icon = Icons.Default.Sync,
-                    color = TextMuted,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    viewModel.refreshAll()
-                }
-            }
-        }
-
-        // Recent Orders Section
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "RECENT ORDERS & DISPATCH",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMuted,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "View All →",
-                    fontSize = 12.sp,
-                    color = EmeraldPrimary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onNavigateTab("orders") }
-                )
-            }
-        }
-
-        val recentOrders = orders.take(4)
-        if (recentOrders.isEmpty()) {
-            item {
-                Text("No recent orders recorded.", color = TextMuted, fontSize = 13.sp)
-            }
-        } else {
-            items(recentOrders) { ord ->
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                    border = BorderStroke(1.dp, BorderDark),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
                     Row(
-                        modifier = Modifier
-                            .padding(14.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("#${ord.orderId}", fontWeight = FontWeight.Bold, color = TextWhite)
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = when (ord.status) {
-                                        "DELIVERED" -> SuccessGreen.copy(alpha = 0.2f)
-                                        "DISPATCHED" -> TechOrange.copy(alpha = 0.2f)
-                                        "PROCESSING" -> TechBlue.copy(alpha = 0.2f)
-                                        else -> WarningAmber.copy(alpha = 0.2f)
-                                    }
-                                ) {
-                                    Text(
-                                        text = ord.status,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = when (ord.status) {
-                                            "DELIVERED" -> SuccessGreen
-                                            "DISPATCHED" -> TechOrange
-                                            "PROCESSING" -> TechBlue
-                                            else -> WarningAmber
-                                        },
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(ord.customerName, fontSize = 12.sp, color = TextMuted)
+                        QuickActionButton(
+                            icon = Icons.Default.PointOfSale,
+                            label = "POS Register",
+                            color = EmeraldPrimary,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            onNavigateTab("pos")
                         }
 
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("KSh ${ord.total.toInt()}", fontWeight = FontWeight.Black, color = EmeraldPrimary, fontSize = 15.sp)
-                            Text(ord.paymentMethod, fontSize = 10.sp, color = TextMuted)
+                        QuickActionButton(
+                            icon = Icons.Default.AddBox,
+                            label = "New Product",
+                            color = TechOrange,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            viewModel.showAddProductDialog.value = true
+                        }
+
+                        QuickActionButton(
+                            icon = Icons.Default.Handyman,
+                            label = "Log Ticket",
+                            color = TechBlue,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            viewModel.showAddRepairDialog.value = true
+                        }
+
+                        QuickActionButton(
+                            icon = Icons.Default.Sync,
+                            label = "Sync Cloud",
+                            color = WarningAmber,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            viewModel.refreshAll()
                         }
                     }
                 }
             }
         }
 
-        // Low Stock Items Warning
-        val lowStockProducts = products.filter { it.stock in 1..5 }.take(3)
+        // Online Rider Fleet Section
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, BorderDark),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.DirectionsBike, contentDescription = null, tint = TechOrange)
+                            Text("Delivery Fleet & Couriers", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextWhite)
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SuccessGreen.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "${riders.count { it.isOnline }} Online",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SuccessGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        riders.forEach { r ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = DarkNavyBackground,
+                                border = BorderStroke(1.dp, BorderDark),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(if (r.isOnline) SuccessGreen else DangerRed)
+                                        )
+                                        Column {
+                                            Text(r.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextWhite)
+                                            Text("${r.vehiclePlate} • Base: ${r.depotBase}", fontSize = 11.sp, color = TextMuted)
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Star, contentDescription = null, tint = TechOrange, modifier = Modifier.size(14.dp))
+                                        Text("${r.rating}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextWhite)
+                                        Text("(${r.completedTrips} trips)", fontSize = 10.sp, color = TextMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Warehouse Low Stock Stream
         if (lowStockProducts.isNotEmpty()) {
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "LOW STOCK WARNINGS (NEED REORDER)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DangerRed,
-                    letterSpacing = 1.sp
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Warehouse Low Stock Alerts",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = DangerRed
+                    )
+                    Text(
+                        text = "View Catalog →",
+                        fontSize = 12.sp,
+                        color = TextMuted,
+                        modifier = Modifier.clickable { onNavigateTab("inventory") }
+                    )
+                }
             }
 
             items(lowStockProducts) { p ->
@@ -301,17 +335,91 @@ fun DashboardScreen(
                     ) {
                         Column {
                             Text(p.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextWhite)
-                            Text("Category: ${p.category} | SKU: ${p.sku}", fontSize = 11.sp, color = TextMuted)
+                            Text("SKU: ${p.sku} • Stock remaining: ${p.stock}", fontSize = 11.sp, color = DangerRed)
                         }
+
                         Button(
-                            onClick = { viewModel.adjustStock(p.id, 10) },
+                            onClick = { viewModel.adjustStock(p.id, +10) },
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TechOrange),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
+                            colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text("+10 Stock", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("+10 Restock", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
+                    }
+                }
+            }
+        }
+
+        // Recent Orders Feed
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Recent Orders Stream",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = TextWhite
+                )
+                Text(
+                    text = "See All (${orders.size}) →",
+                    fontSize = 12.sp,
+                    color = TechOrange,
+                    modifier = Modifier.clickable { onNavigateTab("orders") }
+                )
+            }
+        }
+
+        items(orders.take(4)) { ord ->
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                border = BorderStroke(1.dp, BorderDark),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("#${ord.orderId}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextWhite)
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = when (ord.status) {
+                                    "DELIVERED" -> SuccessGreen.copy(alpha = 0.2f)
+                                    "DISPATCHED" -> TechOrange.copy(alpha = 0.2f)
+                                    else -> WarningAmber.copy(alpha = 0.2f)
+                                }
+                            ) {
+                                Text(
+                                    text = ord.status,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when (ord.status) {
+                                        "DELIVERED" -> SuccessGreen
+                                        "DISPATCHED" -> TechOrange
+                                        else -> WarningAmber
+                                    },
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(ord.customerName, fontSize = 12.sp, color = TextMuted)
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("KSh ${ord.total.toInt()}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = EmeraldPrimary)
+                        Text(ord.paymentMethod, fontSize = 10.sp, color = TextMuted)
                     }
                 }
             }
@@ -321,43 +429,37 @@ fun DashboardScreen(
 
 @Composable
 fun QuickActionButton(
-    title: String,
     icon: ImageVector,
+    label: String,
     color: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface),
-        border = BorderStroke(1.dp, BorderDark),
+    Surface(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .clickable(onClick = onClick),
+        color = color.copy(alpha = 0.15f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(12.dp)
     ) {
         Column(
-            modifier = Modifier
-                .padding(10.dp)
-                .fillMaxWidth(),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(color.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = title, tint = color, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.height(6.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = color,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = title,
-                fontSize = 11.sp,
+                text = label,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextWhite,
-                maxLines = 1
+                color = TextWhite
             )
         }
     }

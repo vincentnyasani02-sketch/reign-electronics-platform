@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,12 +47,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.reign.electronics.data.model.Order
+import com.reign.electronics.util.ReceiptPrinterHelper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +71,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Map
 import coil.compose.AsyncImage
 import com.reign.electronics.data.model.CartItem
 import com.reign.electronics.data.model.DEFAULT_DELIVERY_POINTS
 import com.reign.electronics.data.model.DeliveryPoint
 import com.reign.electronics.ui.components.MpesaPaymentDialog
+import com.reign.electronics.ui.components.UberGasDeliveryMapDialog
 import com.reign.electronics.ui.theme.*
 import com.reign.electronics.ui.viewmodel.MainViewModel
 import com.reign.electronics.util.LocationHelper
@@ -94,6 +101,7 @@ fun CartScreen(
     var selectedPayment by remember { mutableStateOf("ReignPay / M-Pesa Mobile Money") }
     var showSuccessDialog by remember { mutableStateOf(false) }
     var showMpesaDialog by remember { mutableStateOf(false) }
+    var showMapPicker by remember { mutableStateOf(false) }
     var placedOrderId by remember { mutableStateOf("") }
     var deliveryAddressInput by remember(user.deliveryAddress) { mutableStateOf(user.deliveryAddress) }
     var isFetchingLocation by remember { mutableStateOf(false) }
@@ -156,6 +164,22 @@ fun CartScreen(
                 )
             )
         }
+    }
+
+    if (showMapPicker) {
+        UberGasDeliveryMapDialog(
+            initialAddress = deliveryAddressInput,
+            onDismiss = { showMapPicker = false },
+            onConfirmLocation = { markedAddress, _, instructions ->
+                deliveryAddressInput = if (instructions.isNotBlank()) {
+                    "$markedAddress ($instructions)"
+                } else {
+                    markedAddress
+                }
+                showMapPicker = false
+                viewModel.showSnackbar("📍 Delivery Pin Set: $markedAddress")
+            }
+        )
     }
 
     if (showMpesaDialog) {
@@ -245,15 +269,98 @@ fun CartScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showSuccessDialog = false
-                        viewModel.clearCart()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = JumiaOrange),
-                    shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("CONTINUE SHOPPING", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = {
+                            val order = viewModel.lastPlacedOrder.value ?: Order(
+                                orderId = placedOrderId,
+                                userId = user.id,
+                                customerName = user.name,
+                                customerEmail = user.email,
+                                customerPhone = user.phone,
+                                itemsSummary = if (cartItems.isNotEmpty()) cartItems.joinToString(", ") { "${it.product.title} (${it.quantity}x)" } else "Reign Express Goods",
+                                totalAmount = finalTotal,
+                                deliveryFee = shippingFee,
+                                paymentMethod = selectedPayment,
+                                paymentStatus = if (selectedPayment.contains("Delivery", ignoreCase = true)) "Pending" else "Paid",
+                                status = "Processing",
+                                deliveryAddress = effectiveDeliveryAddress,
+                                items = cartItems
+                            )
+                            ReceiptPrinterHelper.printOrderReceipt(context, order)
+                        },
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .height(40.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = JumiaOrange),
+                        border = androidx.compose.foundation.BorderStroke(1.2.dp, JumiaOrange)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Print,
+                            contentDescription = "Print",
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "PRINT RECEIPT",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            showSuccessDialog = false
+                            viewModel.clearCart()
+                        },
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(40.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = JumiaOrange),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("DONE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        val order = viewModel.lastPlacedOrder.value ?: Order(
+                            orderId = placedOrderId,
+                            userId = user.id,
+                            customerName = user.name,
+                            customerEmail = user.email,
+                            customerPhone = user.phone,
+                            itemsSummary = if (cartItems.isNotEmpty()) cartItems.joinToString(", ") { "${it.product.title} (${it.quantity}x)" } else "Reign Express Goods",
+                            totalAmount = finalTotal,
+                            deliveryFee = shippingFee,
+                            paymentMethod = selectedPayment,
+                            paymentStatus = if (selectedPayment.contains("Delivery", ignoreCase = true)) "Pending" else "Paid",
+                            status = "Processing",
+                            deliveryAddress = effectiveDeliveryAddress,
+                            items = cartItems
+                        )
+                        ReceiptPrinterHelper.shareOrderReceipt(context, order)
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share",
+                        tint = Slate600,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Share Receipt",
+                        color = Slate600,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         )
@@ -678,18 +785,34 @@ fun CartScreen(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             )
-                            TextButton(
-                                onClick = { requestLiveLocation() },
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Icon(Icons.Default.MyLocation, contentDescription = null, tint = JumiaOrange, modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (isFetchingLocation) "Detecting..." else "Use GPS",
-                                    color = JumiaOrange,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { showMapPicker = true },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Default.Map, contentDescription = null, tint = JumiaOrange, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "Pin on Map",
+                                        color = JumiaOrange,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(2.dp))
+                                TextButton(
+                                    onClick = { requestLiveLocation() },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Default.MyLocation, contentDescription = null, tint = JumiaOrange, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = if (isFetchingLocation) "Detecting..." else "Use GPS",
+                                        color = JumiaOrange,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 

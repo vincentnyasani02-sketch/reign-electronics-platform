@@ -5,6 +5,7 @@ from app import db
 from app.models.rider import RiderProfile
 from app.models.user import User
 from app.models.order import Order
+from app.services.email_service import send_rider_assignment_alert, send_customer_delivery_arrival
 
 rider_bp = Blueprint('rider', __name__)
 
@@ -285,6 +286,12 @@ def assign_rider_to_order():
 
     db.session.commit()
 
+    # System Notification: Dispatch alert to courier
+    try:
+        send_rider_assignment_alert(rider, order, async_send=True)
+    except Exception as r_err:
+        print(f"[REIGN-RIDER-NOTIF-ERROR] {r_err}")
+
     return jsonify({
         "success": True,
         "message": f"Order {order.order_id} successfully assigned to {rider.name} ({rider.id})!",
@@ -342,6 +349,13 @@ def update_delivery_status(order_id):
                 rider.today_earnings += order.delivery_fee
 
     db.session.commit()
+
+    if new_status == 'DELIVERED':
+        try:
+            send_customer_delivery_arrival(order, async_send=True)
+        except Exception as arr_err:
+            print(f"[REIGN-ARRIVAL-NOTIF-ERROR] {arr_err}")
+
     return jsonify({
         "success": True,
         "message": f"Delivery updated to {new_status}",

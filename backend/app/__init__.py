@@ -1,6 +1,7 @@
 import os
+import time
 import logging
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, send_from_directory, request
 from flask_sqlalchemy import SQLAlchemy
 from flask_jwt_extended import JWTManager
 from flask_cors import CORS
@@ -10,21 +11,34 @@ db = SQLAlchemy()
 jwt = JWTManager()
 
 def resolve_frontend_dir():
+    base_backend = os.path.dirname(os.path.dirname(__file__))
+    repo_root = os.path.abspath(os.path.join(base_backend, ".."))
+    candidates = []
     env_dir = os.getenv("FRONTEND_DIR")
-    if env_dir and os.path.isdir(env_dir):
-        return os.path.abspath(env_dir)
-    # Check parent directory (EstateAgency alongside backend)
-    cand_1 = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "EstateAgency"))
-    if os.path.isdir(cand_1):
-        return cand_1
-    # Check current directory / container root
-    cand_2 = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "EstateAgency"))
-    if os.path.isdir(cand_2):
-        return cand_2
-    cand_3 = "/app/EstateAgency"
-    if os.path.isdir(cand_3):
-        return cand_3
-    return cand_1
+    if env_dir:
+        candidates.extend([
+            env_dir,
+            os.path.join(env_dir, "EstateAgency"),
+            os.path.join(repo_root, env_dir),
+            os.path.join(repo_root, env_dir, "EstateAgency"),
+        ])
+    candidates.extend([
+        os.path.join(repo_root, "EstateAgency"),
+        os.path.join(repo_root, "EstateAgency", "EstateAgency"),
+        os.path.join(base_backend, "EstateAgency"),
+        os.path.join(base_backend, "EstateAgency", "EstateAgency"),
+        "/app/EstateAgency",
+        "/app/EstateAgency/EstateAgency",
+    ])
+    for cand in candidates:
+        abs_cand = os.path.abspath(cand)
+        if os.path.isfile(os.path.join(abs_cand, "index.html")):
+            return abs_cand
+    for cand in candidates:
+        abs_cand = os.path.abspath(cand)
+        if os.path.isdir(abs_cand):
+            return abs_cand
+    return os.path.join(repo_root, "EstateAgency")
 
 FRONTEND_DIR = resolve_frontend_dir()
 
@@ -59,10 +73,25 @@ def create_app(config_class=Config):
     from app.services.cache_service import cache
     from app.services.http_efficiency import apply_compression, add_static_cache_headers
 
+    http_logger = logging.getLogger("ReignHTTP")
+
+    @app.before_request
+    def log_incoming_request():
+        from flask import request
+        if request.path != "/api/health":
+            http_logger.info(f"--> [{request.method}] {request.path} (from {request.remote_addr})")
+
     # Storefront & Admin Portal Serving with Gzip Compression
     @app.after_request
     def post_process_response(response):
         response.headers["ngrok-skip-browser-warning"] = "1"
+        response.headers["bypass-tunnel-reminder"] = "1"
+        try:
+            from flask import request
+            if request.path != "/api/health":
+                http_logger.info(f"<-- [{request.method}] {request.path} -> {response.status_code}")
+        except Exception:
+            pass
         return apply_compression(response)
 
     @app.route("/", methods=["GET"])
@@ -87,14 +116,21 @@ def create_app(config_class=Config):
     @app.route("/admin/<path:filename>", methods=["GET"])
     def serve_admin_files(filename):
         admin_dir = os.path.join(FRONTEND_DIR, "admin")
-        if os.path.exists(os.path.join(admin_dir, filename)):
+        if os.path.isfile(os.path.join(admin_dir, filename)):
             resp = send_from_directory(admin_dir, filename)
             return add_static_cache_headers(resp, filename)
+        if os.path.isfile(os.path.join(admin_dir, "index.html")):
+            resp = send_from_directory(admin_dir, "index.html")
+            return add_static_cache_headers(resp, "index.html")
         return jsonify({"success": False, "error": "Admin page not found"}), 404
 
+    @app.route("/downloads", methods=["GET"])
+    @app.route("/downloads/", methods=["GET"])
     @app.route("/downloads/<path:filename>", methods=["GET"])
-    def serve_downloads(filename):
+    def serve_downloads(filename="index.html"):
         downloads_dir = os.path.join(FRONTEND_DIR, "downloads")
+        if not filename:
+            filename = "index.html"
         if os.path.exists(os.path.join(downloads_dir, filename)):
             mimetype = "application/vnd.android.package-archive" if filename.endswith(".apk") else None
             resp = send_from_directory(downloads_dir, filename, mimetype=mimetype, as_attachment=False)
@@ -122,16 +158,61 @@ def create_app(config_class=Config):
 
     @app.route("/api/health", methods=["GET"])
     def health_check():
+        tunnel_url = None
+        status_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "active_public_domains.txt")
+        if os.path.exists(status_file):
+            try:
+                with open(status_file, "r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.startswith("CLOUDFLARE_URL="):
+                            tunnel_url = line.split("=", 1)[1].strip() or None
+                            break
+            except Exception:
+                pass
+
         return jsonify({
             "status": "healthy",
             "service": "Reign Electronics & Mali Mali Unified API",
             "database": app.config['DB_ENGINE'],
+            "tunnel_url": tunnel_url,
+            "version": "1.6.2",
+            "timestamp": int(time.time()),
             "cache": cache.stats(),
             "clients": [
                 "Web Storefront & Admin Portal",
                 "Reign Electronics Android App",
                 "Reign Rider Delivery App"
             ]
+        }), 200
+
+    @app.route("/api/system/status", methods=["GET"])
+    def system_status():
+        tunnel_url = None
+        lan_url = None
+        status_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "active_public_domains.txt")
+        if os.path.exists(status_file):
+            try:
+                with open(status_file, "r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.startswith("CLOUDFLARE_URL="):
+                            tunnel_url = line.split("=", 1)[1].strip() or None
+                        elif line.startswith("LOCAL_WIFI_URL="):
+                            lan_url = line.split("=", 1)[1].strip() or None
+            except Exception:
+                pass
+
+        return jsonify({
+            "status": "online",
+            "service": "Reign Electronics & Mali Mali Unified API",
+            "database": app.config['DB_ENGINE'],
+            "port": 5000,
+            "api_base": "/api",
+            "tunnel_url": tunnel_url,
+            "lan_url": lan_url,
+            "host_url": request.host_url,
+            "version": "1.6.2",
+            "timestamp": int(time.time()),
+            "cache": cache.stats()
         }), 200
 
     # Register blueprints
@@ -154,6 +235,7 @@ def create_app(config_class=Config):
     app.register_blueprint(repair_bp, url_prefix="/api/repairs")
     app.register_blueprint(rider_bp, url_prefix="/api/rider")
     app.register_blueprint(payment_bp, url_prefix="/api/payments")
+    app.register_blueprint(payment_bp, url_prefix="/api/payment", name="payment_singular_bp")
     app.register_blueprint(stats_bp, url_prefix="/api/stats")
     app.register_blueprint(contact_bp, url_prefix="/api/contact")
     app.register_blueprint(app_config_bp, url_prefix="/api/app-config")
@@ -172,9 +254,25 @@ def create_app(config_class=Config):
         db.create_all()
 
     # Global error handlers
+    @app.errorhandler(400)
+    def bad_request(error):
+        return jsonify({"success": False, "error": "Bad request"}), 400
+
+    @app.errorhandler(401)
+    def unauthorized(error):
+        return jsonify({"success": False, "error": "Unauthorized"}), 401
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return jsonify({"success": False, "error": "Forbidden"}), 403
+
     @app.errorhandler(404)
     def not_found(error):
         return jsonify({"success": False, "error": "Endpoint not found"}), 404
+
+    @app.errorhandler(405)
+    def method_not_allowed(error):
+        return jsonify({"success": False, "error": "Method not allowed"}), 405
 
     @app.errorhandler(500)
     def internal_error(error):

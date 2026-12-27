@@ -10,61 +10,28 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ElectricBolt
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -74,14 +41,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.reign.electronics.ui.theme.*
 import com.reign.electronics.util.LocationHelper
+import com.reign.electronics.util.MapSearchResult
 import kotlin.math.roundToInt
-
-data class RealLandmark(
-    val name: String,
-    val detail: String,
-    val lat: Double,
-    val lng: Double
-)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -91,14 +52,22 @@ fun UberGasDeliveryMapDialog(
     onConfirmLocation: (markedAddress: String, scheduledTime: String, instructions: String) -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
 
-    // Real coordinates around Molo Town
+    // Real coordinates centered on Molo Town Center
     var currentLat by remember { mutableStateOf(-0.2472) }
     var currentLng by remember { mutableStateOf(35.7330) }
     var currentResolvedAddress by remember { mutableStateOf(initialAddress.ifBlank { "Posta Rd, Molo Town Center" }) }
     var isMapMoving by remember { mutableStateOf(false) }
     var isGpsLoading by remember { mutableStateOf(false) }
+    var isAddressResolving by remember { mutableStateOf(false) }
     var doorstepNotes by remember { mutableStateOf("") }
+
+    // Search query state
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<MapSearchResult>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var showSearchResults by remember { mutableStateOf(false) }
 
     // Delivery time slot state
     var selectedTimeSlot by remember { mutableStateOf("⚡ Express Now (15-25 mins)") }
@@ -115,21 +84,18 @@ fun UberGasDeliveryMapDialog(
         "Tomorrow Evening (5:00 PM - 7:00 PM)"
     )
 
-    val realMoloLandmarks = listOf(
-        RealLandmark("Molo Posta Hub", "Flagship Hub • Posta Rd", -0.2472, 35.7330),
-        RealLandmark("TotalEnergies Molo", "Highway Petrol Station", -0.2450, 35.7360),
-        RealLandmark("Molo Sub-County Hospital", "Hospital Road", -0.2510, 35.7310),
-        RealLandmark("Molo Main Market", "Bus Park & Market Square", -0.2485, 35.7345),
-        RealLandmark("Turi Link Junction", "St. Andrews Turi Turn", -0.2580, 35.7480),
-        RealLandmark("Elburgon Highway", "North Molo Corridor", -0.2390, 35.7380)
-    )
-
     // Animated Pin Lift effect when panning
     val pinElevation by animateFloatAsState(
-        targetValue = if (isMapMoving) -28f else 0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        targetValue = if (isMapMoving) -26f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 450f),
         label = "pinElevation"
     )
+
+    fun flyTo(lat: Double, lng: Double, zoom: Int = 17) {
+        currentLat = lat
+        currentLng = lng
+        webViewRef?.evaluateJavascript("flyToLocation($lat, $lng, $zoom);", null)
+    }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -144,7 +110,8 @@ fun UberGasDeliveryMapDialog(
                     currentLat = lat
                     currentLng = lng
                     currentResolvedAddress = addr
-                    webViewRef?.evaluateJavascript("flyToLocation($lat, $lng, 17);", null)
+                    flyTo(lat, lng, 18)
+                    webViewRef?.evaluateJavascript("showUserGps($lat, $lng);", null)
                 }
             }
         }
@@ -159,7 +126,8 @@ fun UberGasDeliveryMapDialog(
                     currentLat = lat
                     currentLng = lng
                     currentResolvedAddress = addr
-                    webViewRef?.evaluateJavascript("flyToLocation($lat, $lng, 17);", null)
+                    flyTo(lat, lng, 18)
+                    webViewRef?.evaluateJavascript("showUserGps($lat, $lng);", null)
                 }
             }
         } else {
@@ -172,14 +140,14 @@ fun UberGasDeliveryMapDialog(
         }
     }
 
-    // HTML5 + Leaflet OpenStreetMap Real Map with smooth touch controls & Uber styling
+    // HTML5 + Leaflet OpenStreetMap Real Map with smooth touch controls, tap-to-pin & precision crosshairs
     val mapHtml = remember {
         """
         <!DOCTYPE html>
         <html>
         <head>
             <meta charset="utf-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
             <style>
@@ -188,14 +156,14 @@ fun UberGasDeliveryMapDialog(
                     width: 100%;
                     margin: 0;
                     padding: 0;
-                    background-color: #e5e3df;
+                    background-color: #f2efe9;
                     overflow: hidden;
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
                 }
                 .leaflet-control-attribution { display: none !important; }
                 .leaflet-control-zoom { display: none !important; }
                 
-                /* Custom Depot Marker */
+                /* Hub Depot Marker */
                 .depot-marker {
                     background: #FF5722;
                     border: 3px solid #FFFFFF;
@@ -203,6 +171,16 @@ fun UberGasDeliveryMapDialog(
                     width: 18px;
                     height: 18px;
                     box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+                }
+
+                /* User GPS Pulse */
+                .user-gps-pulse {
+                    background: #0066FF;
+                    border: 3px solid #FFFFFF;
+                    border-radius: 50%;
+                    width: 16px;
+                    height: 16px;
+                    box-shadow: 0 0 0 6px rgba(0, 102, 255, 0.25);
                 }
             </style>
         </head>
@@ -213,30 +191,36 @@ fun UberGasDeliveryMapDialog(
                     zoomControl: false,
                     attributionControl: false,
                     fadeAnimation: true,
-                    zoomAnimation: true
+                    zoomAnimation: true,
+                    doubleClickZoom: true,
+                    touchZoom: true
                 }).setView([-0.2472, 35.7330], 16);
 
-                // High-resolution real OpenStreetMap tiles
+                // High-resolution OpenStreetMap tiles
                 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                     maxZoom: 19,
                     subdomains: ['a','b','c']
                 }).addTo(map);
 
-                // Reign Electronics Central Gas Hub Depot Marker
+                // Central Gas Depot Marker
                 var depotIcon = L.divIcon({
                     className: 'depot-marker',
                     iconSize: [18, 18],
                     iconAnchor: [9, 9]
                 });
                 var depotMarker = L.marker([-0.2472, 35.7330], { icon: depotIcon }).addTo(map);
-                depotMarker.bindPopup("<b>Reign Central Gas Depot</b><br>Flagship Dispatch Hub");
+                depotMarker.bindPopup("<b>Reign Flagship Gas Depot</b><br>Fast Dispatch Center");
 
+                var userGpsMarker = null;
+
+                // 1. Move Start Event
                 map.on('movestart', function() {
                     if (window.AndroidBridge) {
                         window.AndroidBridge.onMapMoveStart();
                     }
                 });
 
+                // 2. Move End Event (Pin drops on center)
                 map.on('moveend', function() {
                     var center = map.getCenter();
                     if (window.AndroidBridge) {
@@ -244,12 +228,35 @@ fun UberGasDeliveryMapDialog(
                     }
                 });
 
-                function flyToLocation(lat, lng, zoom) {
-                    map.flyTo([lat, lng], zoom || 16, {
+                // 3. TAP ANYWHERE ON MAP TO CENTER PIN IMMEDIATELY
+                map.on('click', function(e) {
+                    map.panTo(e.latlng, {
                         animate: true,
-                        duration: 1.2
+                        duration: 0.4
+                    });
+                });
+
+                function flyToLocation(lat, lng, zoom) {
+                    map.flyTo([lat, lng], zoom || 17, {
+                        animate: true,
+                        duration: 1.0
                     });
                 }
+
+                function showUserGps(lat, lng) {
+                    if (userGpsMarker) {
+                        map.removeLayer(userGpsMarker);
+                    }
+                    var gpsIcon = L.divIcon({
+                        className: 'user-gps-pulse',
+                        iconSize: [16, 16],
+                        iconAnchor: [8, 8]
+                    });
+                    userGpsMarker = L.marker([lat, lng], { icon: gpsIcon }).addTo(map);
+                }
+
+                function zoomIn() { map.zoomIn(); }
+                function zoomOut() { map.zoomOut(); }
             </script>
         </body>
         </html>
@@ -279,7 +286,9 @@ fun UberGasDeliveryMapDialog(
                             settings.domStorageEnabled = true
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
-                            settings.setSupportZoom(false)
+                            settings.setSupportZoom(true)
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
 
                             addJavascriptInterface(
                                 object {
@@ -293,12 +302,10 @@ fun UberGasDeliveryMapDialog(
                                         isMapMoving = false
                                         currentLat = lat
                                         currentLng = lng
-                                        LocationHelper.resolveAddress(ctx, lat, lng) { resolved, ok ->
-                                            if (ok && resolved.isNotBlank()) {
-                                                currentResolvedAddress = resolved
-                                            } else {
-                                                currentResolvedAddress = "Molo Doorstep (~%.4f, ~%.4f)".format(lat, lng)
-                                            }
+                                        isAddressResolving = true
+                                        LocationHelper.resolveAddress(ctx, lat, lng) { resolved, _ ->
+                                            isAddressResolving = false
+                                            currentResolvedAddress = resolved
                                         }
                                     }
                                 },
@@ -308,7 +315,6 @@ fun UberGasDeliveryMapDialog(
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
-                                    // Set initial position
                                     evaluateJavascript("flyToLocation($currentLat, $currentLng, 16);", null)
                                 }
                             }
@@ -320,174 +326,239 @@ fun UberGasDeliveryMapDialog(
                 )
 
                 // ==========================================
-                // 2. ICONIC UBER CENTER PIN WITH DYNAMIC ELEVATION
+                // 2. MATHEMATICALLY EXACT CENTER RETICLE & PIN
                 // ==========================================
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Ground target shadow
+                    // Precision Ground Reticle at exact center (0, 0)
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(0, 10) }
-                            .size(width = if (isMapMoving) 16.dp else 24.dp, height = 8.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = if (isMapMoving) 0.2f else 0.45f))
-                    )
+                            .background(Color.White.copy(alpha = 0.85f))
+                            .border(2.5.dp, ReignOrange, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(ReignOrange)
+                        )
+                    }
 
-                    // Pin that jumps up when user pans the map
+                    // Floating Delivery Pin positioned with bottom tip right at (0, 0)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.offset { IntOffset(0, (-34 + pinElevation).roundToInt()) }
+                        modifier = Modifier
+                            .offset {
+                                // Pin icon is 48dp. Column's bottom tip meets center at 0, with animated lift
+                                val baseOffsetPx = with(density) { (-48.dp).toPx() }
+                                IntOffset(0, (baseOffsetPx + pinElevation).roundToInt())
+                            }
                     ) {
                         // Floating Badge indicating destination
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Slate900),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                            colors = CardDefaults.cardColors(containerColor = Slate900.copy(alpha = 0.95f)),
+                            shape = RoundedCornerShape(10.dp),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                             modifier = Modifier
-                                .border(1.5.dp, ReignOrange, RoundedCornerShape(12.dp))
+                                .border(1.5.dp, ReignOrange, RoundedCornerShape(10.dp))
                                 .padding(bottom = 2.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.LocalFireDepartment,
                                     contentDescription = null,
                                     tint = ReignOrange,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (isMapMoving) "Drop pin on exact doorstep..." else "Deliver Gas Cylinder Here",
+                                    text = if (isMapMoving) "Drop pin on exact doorstep..." else "Deliver Here",
                                     color = Color.White,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        // Sharp Uber Pin Marker
+                        // Sharp Location Pin Marker
                         Icon(
                             imageVector = Icons.Default.LocationOn,
                             contentDescription = "Delivery Pin",
                             tint = ReignOrange,
-                            modifier = Modifier.size(50.dp)
+                            modifier = Modifier.size(48.dp)
                         )
                     }
                 }
 
                 // ==========================================
-                // 3. TOP BAR & FAST LANDMARK CHIPS
+                // 3. TOP SEARCH BAR & FAST LANDMARK PILLS
                 // ==========================================
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(top = 36.dp, start = 14.dp, end = 14.dp)
+                        .padding(top = 28.dp, start = 12.dp, end = 12.dp)
                 ) {
-                    // Header Card
+                    // Header / Search Card
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Slate900.copy(alpha = 0.95f)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+                        colors = CardDefaults.cardColors(containerColor = Slate900.copy(alpha = 0.96f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Slate700)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(ReignOrange),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Navigation,
+                                        imageVector = Icons.Default.LocationOn,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Mark Live Gas Location",
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { query ->
+                                        searchQuery = query
+                                        if (query.isNotBlank()) {
+                                            isSearching = true
+                                            showSearchResults = true
+                                            LocationHelper.searchLocations(query) { list ->
+                                                isSearching = false
+                                                searchResults = list
+                                            }
+                                        } else {
+                                            showSearchResults = false
+                                            searchResults = emptyList()
+                                        }
+                                    },
+                                    placeholder = { Text("Search estate, street, or town...", fontSize = 12.5.sp, color = Slate400) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    singleLine = true,
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Search, contentDescription = null, tint = Slate400, modifier = Modifier.size(18.dp))
+                                    },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = {
+                                                searchQuery = ""
+                                                showSearchResults = false
+                                            }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = Slate400, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Slate800,
+                                        unfocusedContainerColor = Slate800,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = ReignOrange,
+                                        unfocusedBorderColor = Slate700
                                     )
-                                    Text(
-                                        text = "Pan real map to mark your doorstep",
-                                        color = Slate400,
-                                        fontSize = 12.sp
-                                    )
+                                )
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Slate800)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
                                 }
                             }
 
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(Slate800)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            // Live Search Autocomplete Dropdown
+                            if (showSearchResults && searchResults.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = Slate800),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)
+                                ) {
+                                    LazyColumn {
+                                        items(searchResults) { result ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        searchQuery = result.name
+                                                        showSearchResults = false
+                                                        currentLat = result.lat
+                                                        currentLng = result.lng
+                                                        currentResolvedAddress = "${result.name}, ${result.detail}"
+                                                        flyTo(result.lat, result.lng, 17)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.LocationOn, contentDescription = null, tint = ReignOrange, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(result.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                    Text(result.detail, color = Slate400, fontSize = 11.sp, maxLines = 1)
+                                                }
+                                            }
+                                            HorizontalDivider(color = Slate700, thickness = 0.5.dp)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    // Landmark quick-jump pills (Real Molo Locations)
+                    // Landmark Fast-Jump Pills
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp)
                     ) {
-                        items(realMoloLandmarks) { landmark ->
+                        items(LocationHelper.PRESET_KENYAN_LANDMARKS.take(7)) { landmark ->
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(Slate900.copy(alpha = 0.92f))
+                                    .background(Slate900.copy(alpha = 0.94f))
                                     .border(1.dp, Slate700, RoundedCornerShape(20.dp))
                                     .clickable {
                                         currentLat = landmark.lat
                                         currentLng = landmark.lng
-                                        currentResolvedAddress = "${landmark.name}, Molo Town"
-                                        webViewRef?.evaluateJavascript(
-                                            "flyToLocation(${landmark.lat}, ${landmark.lng}, 17);",
-                                            null
-                                        )
+                                        currentResolvedAddress = "${landmark.name}, ${landmark.detail}"
+                                        flyTo(landmark.lat, landmark.lng, 17)
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocationOn,
-                                        contentDescription = null,
-                                        tint = ReignOrange,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = landmark.name,
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = ReignOrange, modifier = Modifier.size(12.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(landmark.name, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -495,163 +566,168 @@ fun UberGasDeliveryMapDialog(
                 }
 
                 // ==========================================
-                // 4. FLOATING MY GPS BUTTON
+                // 4. FLOATING MAP CONTROLS (ZOOM & GPS)
                 // ==========================================
-                Box(
+                Column(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 16.dp, bottom = 120.dp)
+                        .padding(end = 14.dp, bottom = 150.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Zoom In Button (+)
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(42.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Slate900.copy(alpha = 0.95f))
+                            .border(1.dp, Slate700, CircleShape)
+                            .clickable { webViewRef?.evaluateJavascript("zoomIn();", null) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Zoom In", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+
+                    // Zoom Out Button (-)
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Slate900.copy(alpha = 0.95f))
+                            .border(1.dp, Slate700, CircleShape)
+                            .clickable { webViewRef?.evaluateJavascript("zoomOut();", null) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Zoom Out", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // My Live GPS Button
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
                             .shadow(8.dp, CircleShape)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(1.5.dp, ReignOrange, CircleShape)
+                            .border(2.dp, ReignOrange, CircleShape)
                             .clickable { requestGpsPin() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MyLocation,
-                            contentDescription = "My Live GPS",
-                            tint = if (isGpsLoading) EmeraldGreen else ReignOrange,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        if (isGpsLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = ReignOrange)
+                        } else {
+                            Icon(Icons.Default.MyLocation, contentDescription = "My Live GPS", tint = ReignOrange, modifier = Modifier.size(24.dp))
+                        }
                     }
                 }
 
                 // ==========================================
-                // 5. UBER-STYLE BOTTOM CARD & TIME SELECTOR
+                // 5. UBER-STYLE BOTTOM CONFIRMATION CARD
                 // ==========================================
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter),
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Slate900),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 16.dp)
+                    colors = CardDefaults.cardColors(containerColor = Slate900.copy(alpha = 0.98f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Slate800)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         // Grab handle
                         Box(
                             modifier = Modifier
-                                .size(width = 40.dp, height = 4.dp)
+                                .size(width = 38.dp, height = 4.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(Slate700)
                                 .align(Alignment.CenterHorizontally)
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        // Address Row with live ETA badge
+                        // Editable Address Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Marked Delivery Doorstep",
-                                    color = Slate400,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "📍 Selected Doorstep Location",
+                                        color = ReignOrange,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (isAddressResolving) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 1.5.dp, color = ReignOrange)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(3.dp))
+
+                                OutlinedTextField(
+                                    value = currentResolvedAddress,
+                                    onValueChange = { currentResolvedAddress = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Slate800,
+                                        unfocusedContainerColor = Slate800,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White,
+                                        focusedBorderColor = ReignOrange,
+                                        unfocusedBorderColor = Slate700
+                                    ),
+                                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 )
+
+                                Spacer(modifier = Modifier.height(3.dp))
+
                                 Text(
-                                    text = currentResolvedAddress,
-                                    color = Color.White,
-                                    fontSize = 16.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "GPS: %.4f, %.4f • Reign Direct Courier".format(currentLat, currentLng),
+                                    text = "GPS: %.5f, %.5f • Tap map to reposition".format(currentLat, currentLng),
                                     color = EmeraldGreen,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
 
+                            Spacer(modifier = Modifier.width(10.dp))
+
                             // Express ETA Pill
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(EmeraldGreen.copy(alpha = 0.16f))
-                                    .border(1.dp, EmeraldGreen.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .border(1.dp, EmeraldGreen.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(13.dp))
+                                    Icon(Icons.Default.ElectricBolt, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(12.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text("15-25 Mins", color = EmeraldGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("15-25m", color = EmeraldGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = Slate800, thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Delivery Time Selector: Express Now vs Schedule Time
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.AccessTime, contentDescription = null, tint = ReignOrange, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Delivery Time Preference", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            Text(
-                                text = if (selectedTimeSlot.contains("Express")) "⚡ Rush Express" else "📅 Reserved",
-                                color = if (selectedTimeSlot.contains("Express")) ReignOrange else SkyBlue,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Time slots carousel
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp)
-                        ) {
-                            items(presetTimeSlots) { slot ->
-                                val isSelected = selectedTimeSlot == slot
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) ReignOrange else Slate800)
-                                        .border(1.dp, if (isSelected) ReignOrange else Slate700, RoundedCornerShape(10.dp))
-                                        .clickable { selectedTimeSlot = slot }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = slot,
-                                        color = if (isSelected) Color.White else Slate300,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Landmark / Gate instruction input
+                        // Doorstep Notes / Gate instructions
                         OutlinedTextField(
                             value = doorstepNotes,
                             onValueChange = { doorstepNotes = it },
-                            placeholder = { Text("Doorstep note: Gate color, House / Plot No., floor...", fontSize = 12.sp, color = Slate400) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
+                            placeholder = { Text("Doorstep note: Gate color, House / Plot No., Floor...", fontSize = 11.5.sp, color = Slate400) },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(8.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = Slate800,
                                 unfocusedContainerColor = Slate800,
@@ -660,35 +736,64 @@ fun UberGasDeliveryMapDialog(
                                 focusedBorderColor = ReignOrange,
                                 unfocusedBorderColor = Slate700
                             ),
-                            singleLine = true
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp)
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        // Confirm & Schedule Button
+                        // Delivery Time Selector
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 1.dp)
+                        ) {
+                            items(presetTimeSlots) { slot ->
+                                val isSelected = selectedTimeSlot == slot
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) ReignOrange else Slate800)
+                                        .border(1.dp, if (isSelected) ReignOrange else Slate700, RoundedCornerShape(8.dp))
+                                        .clickable { selectedTimeSlot = slot }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = slot,
+                                        color = if (isSelected) Color.White else Slate300,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Confirm Button
                         Button(
                             onClick = {
                                 val fullAddressFormatted = buildString {
-                                    append(currentResolvedAddress)
+                                    append(currentResolvedAddress.trim())
                                     if (doorstepNotes.isNotBlank()) {
-                                        append(" (Gate/Notes: ${doorstepNotes.trim()})")
+                                        append(" [Gate/Plot: ${doorstepNotes.trim()}]")
                                     }
+                                    append(" (GPS: %.5f, %.5f)".format(currentLat, currentLng))
                                 }
                                 onConfirmLocation(fullAddressFormatted, selectedTimeSlot, doorstepNotes)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = ReignOrange),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(48.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Confirm Marked Pin & Delivery Time",
+                                    text = "Confirm This Exact Location",
                                     color = Color.White,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }

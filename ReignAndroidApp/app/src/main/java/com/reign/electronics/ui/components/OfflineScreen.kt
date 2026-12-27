@@ -49,14 +49,26 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.OutlinedButton
+
 @Composable
 fun OfflineScreen(
     modifier: Modifier = Modifier,
+    viewModel: com.reign.electronics.ui.viewmodel.MainViewModel? = null,
     onRetry: () -> Unit
 ) {
     var isChecking by remember { mutableStateOf(false) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var showServerConfig by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    if (showServerConfig && viewModel != null) {
+        ServerSettingsDialog(
+            viewModel = viewModel,
+            onDismiss = { showServerConfig = false }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -217,6 +229,31 @@ fun OfflineScreen(
                         fontSize = 15.sp
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = { showServerConfig = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF7D3B).copy(alpha = 0.5f))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Public,
+                    contentDescription = null,
+                    tint = Color(0xFFFF7D3B),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Server & Cloud Connection Settings",
+                    color = Color(0xFFFF7D3B),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
             }
         }
     }

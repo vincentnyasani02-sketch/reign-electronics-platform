@@ -79,10 +79,10 @@ def add_static_cache_headers(response, filename):
     HTML files get no-cache to guarantee instantaneous visibility of frontend updates.
     """
     lower_f = filename.lower()
-    if lower_f.endswith(('.css', '.js', '.woff', '.woff2', '.ttf', '.eot', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.ico', '.apk')):
-        # Cache static assets for 7 days
-        response.headers['Cache-Control'] = 'public, max-age=604800, stale-while-revalidate=86400, immutable'
-    elif lower_f.endswith(('.html', '.htm')) or lower_f == '':
-        # HTML is validated with ETag or always fresh
+    if lower_f.endswith(('.woff', '.woff2', '.ttf', '.eot', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.ico', '.apk')):
+        # Cache heavy static binary assets for 7 days
+        response.headers['Cache-Control'] = 'public, max-age=604800, stale-while-revalidate=86400'
+    elif lower_f.endswith(('.css', '.js', '.html', '.htm')) or lower_f == '':
+        # CSS, JS, and HTML must be validated immediately so updates reflect instantly!
         response.headers['Cache-Control'] = 'no-cache, must-revalidate'
     return response

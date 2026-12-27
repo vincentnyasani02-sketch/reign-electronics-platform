@@ -12,6 +12,19 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.serialization.Serializable
+
+@Serializable
+sealed interface ScreenRoute {
+    @Serializable data object Home : ScreenRoute
+    @Serializable data object Catalog : ScreenRoute
+    @Serializable data object Repairs : ScreenRoute
+    @Serializable data object Cart : ScreenRoute
+    @Serializable data object Profile : ScreenRoute
+    @Serializable data class ProductDetail(val productId: String) : ScreenRoute
+    @Serializable data object Auth : ScreenRoute
+    @Serializable data object Orders : ScreenRoute
+}
 
 sealed class Screen(
     val route: String,
@@ -64,6 +77,11 @@ sealed class Screen(
     object Auth : Screen(
         route = "auth",
         title = "Authentication"
+    )
+
+    object Orders : Screen(
+        route = "orders",
+        title = "My Orders & Receipts"
     )
 
     companion object {

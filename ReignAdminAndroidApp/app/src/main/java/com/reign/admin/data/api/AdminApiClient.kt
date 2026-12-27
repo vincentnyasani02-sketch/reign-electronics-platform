@@ -1,5 +1,6 @@
 package com.reign.admin.data.api
 
+import android.util.Log
 import com.reign.admin.data.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,32 +12,97 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
-class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
+sealed class AdminAuthResult {
+    data class Success(val user: AdminUser, val token: String) : AdminAuthResult()
+    data class Requires2Fa(val challenge: TwoFactorChallenge) : AdminAuthResult()
+}
 
-    private suspend fun request(
+class AdminApiClient(var baseUrl: String = DEFAULT_BASE_URL) {
+
+    companion object {
+        private const val TAG = "ReignAdminApiClient"
+        const val TUNNEL_RESOLVER_URL = "https://ntfy.sh/reign_electronics_active_tunnel_v1/json?poll=1"
+        const val DEFAULT_BASE_URL = "https://cooper-accessible-algorithm-mardi.trycloudflare.com/api"
+        val FALLBACK_CANDIDATES = listOf(
+            DEFAULT_BASE_URL,
+            "http://192.168.100.5:5000/api",
+            "http://192.168.100.174:5000/api",
+            "http://10.0.2.2:5000/api",
+            "http://127.0.0.1:5000/api"
+        )
+    }
+
+    var authToken: String? = null
+    var onBaseUrlAutoChanged: ((String) -> Unit)? = null
+
+    fun resolveActiveCloudTunnelSync(): String? {
+        return try {
+            val url = URL(TUNNEL_RESOLVER_URL)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 3500
+                readTimeout = 3500
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+            }
+            if (conn.responseCode in 200..299) {
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val lines = text.trim().lines()
+                for (line in lines.reversed()) {
+                    if (line.isBlank()) continue
+                    try {
+                        val obj = JSONObject(line)
+                        val msg = obj.optString("message", "").trim()
+                        if (msg.contains(".trycloudflare.com")) {
+                            val clean = msg.trimEnd('/')
+                            return if (clean.endsWith("/api")) clean else "$clean/api"
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.d(TAG, "Resolver lookup failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun executeSingleHttp(
+        targetBaseUrl: String,
         endpoint: String,
-        method: String = "GET",
-        payload: String? = null
-    ): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val fullUrl = if (endpoint.startsWith("http")) endpoint else "$baseUrl$endpoint"
+        method: String,
+        payload: String?
+    ): Result<String> {
+        return try {
+            val cleanEndpoint = if (endpoint.startsWith("/")) endpoint else "/$endpoint"
+            val fullUrl = if (endpoint.startsWith("http")) endpoint else "${targetBaseUrl.trimEnd('/')}$cleanEndpoint"
             val url = URL(fullUrl)
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = method
-            conn.connectTimeout = 4000
-            conn.readTimeout = 4000
+            conn.connectTimeout = 5000
+            conn.readTimeout = 7000
             conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+            conn.setRequestProperty("bypass-tunnel-reminder", "true")
+            conn.setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+
+            authToken?.let {
+                if (it.isNotBlank()) {
+                    conn.setRequestProperty("Authorization", "Bearer $it")
+                }
+            }
 
             if (payload != null && (method == "POST" || method == "PUT" || method == "PATCH")) {
                 conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                OutputStreamWriter(conn.outputStream).use { it.write(payload); it.flush() }
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                OutputStreamWriter(conn.outputStream, "UTF-8").use { it.write(payload); it.flush() }
             }
 
             val code = conn.responseCode
             val isSuccess = code in 200..299
             val stream = if (isSuccess) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-            val reader = BufferedReader(InputStreamReader(stream))
+            val reader = BufferedReader(InputStreamReader(stream, "UTF-8"))
             val sb = StringBuilder()
             var line: String?
             while (reader.readLine().also { line = it } != null) {
@@ -45,25 +111,268 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
             reader.close()
             conn.disconnect()
 
+            val responseBody = sb.toString()
             if (isSuccess) {
-                Result.success(sb.toString())
+                Result.success(responseBody)
             } else {
-                Result.failure(Exception("HTTP $code: ${sb.toString()}"))
+                var errorMsg = "HTTP $code"
+                try {
+                    val errJson = JSONObject(responseBody)
+                    errorMsg = errJson.optString("error", errJson.optString("message", "HTTP $code"))
+                } catch (_: Exception) {}
+                Result.failure(Exception(errorMsg))
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun pingServer(): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun request(
+        endpoint: String,
+        method: String = "GET",
+        payload: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        // 1. Try currently active baseUrl
+        val firstAttempt = executeSingleHttp(baseUrl, endpoint, method, payload)
+        if (firstAttempt.isSuccess) {
+            return@withContext firstAttempt
+        }
+
+        // 2. Dynamic self-heal: check global ntfy Cloudflare resolver
+        val freshTunnel = resolveActiveCloudTunnelSync()
+        if (!freshTunnel.isNullOrBlank() && !freshTunnel.equals(baseUrl.trimEnd('/'), ignoreCase = true)) {
+            val retry = executeSingleHttp(freshTunnel, endpoint, method, payload)
+            if (retry.isSuccess) {
+                baseUrl = freshTunnel
+                onBaseUrlAutoChanged?.invoke(freshTunnel)
+                Log.i(TAG, "Self-healed Admin API endpoint to dynamically resolved: $freshTunnel")
+                return@withContext retry
+            }
+        }
+
+        // 3. Auto-fallback across LAN and development interfaces
+        for (candidate in FALLBACK_CANDIDATES) {
+            if (candidate.equals(baseUrl.trimEnd('/'), ignoreCase = true)) continue
+            val candResult = executeSingleHttp(candidate, endpoint, method, payload)
+            if (candResult.isSuccess) {
+                baseUrl = candidate
+                onBaseUrlAutoChanged?.invoke(candidate)
+                Log.i(TAG, "Auto-failover switched Admin endpoint to: $baseUrl")
+                return@withContext candResult
+            }
+        }
+
+        firstAttempt
+    }
+
+    suspend fun testConnection(targetUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val trimmed = targetUrl.trim().trimEnd('/')
+        val formatted = if (trimmed.isBlank() || trimmed.equals("auto", ignoreCase = true)) {
+            resolveActiveCloudTunnelSync() ?: baseUrl
+        } else if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            "http://$trimmed"
+        } else {
+            trimmed
+        }
+        val finalUrl = if (!formatted.endsWith("/api")) "$formatted/api" else formatted
+        val probeUrl = "$finalUrl/products?limit=1"
         try {
-            val res = request("/products?limit=1")
-            res.isSuccess
-        } catch (_: Exception) {
-            false
+            val url = URL(probeUrl)
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 4000
+            conn.readTimeout = 4000
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+            conn.setRequestProperty("bypass-tunnel-reminder", "true")
+            conn.setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+            val code = conn.responseCode
+            if (code in 200..299) {
+                baseUrl = finalUrl
+                onBaseUrlAutoChanged?.invoke(finalUrl)
+                Pair(true, "Connected successfully (HTTP $code)")
+            } else {
+                Pair(false, "Server responded with HTTP $code")
+            }
+        } catch (e: Exception) {
+            Pair(false, e.localizedMessage ?: "Connection refused / timed out")
         }
     }
 
+    suspend fun pingServer(): Boolean = withContext(Dispatchers.IO) {
+        // 1. Try current baseUrl
+        try {
+            val testUrl = URL("${baseUrl.trimEnd('/')}/products?limit=1")
+            val conn = testUrl.openConnection() as HttpURLConnection
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+            conn.setRequestProperty("bypass-tunnel-reminder", "true")
+            conn.setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+            if (conn.responseCode in 200..299) {
+                return@withContext true
+            }
+        } catch (_: Exception) {}
+
+        // 2. Check dynamic Cloudflare tunnel resolver
+        val freshUrl = resolveActiveCloudTunnelSync()
+        if (!freshUrl.isNullOrBlank()) {
+            try {
+                val testUrl = URL("${freshUrl.trimEnd('/')}/products?limit=1")
+                val conn = testUrl.openConnection() as HttpURLConnection
+                conn.connectTimeout = 3500
+                conn.readTimeout = 3500
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+                conn.setRequestProperty("bypass-tunnel-reminder", "true")
+                conn.setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+                if (conn.responseCode in 200..299) {
+                    baseUrl = freshUrl
+                    onBaseUrlAutoChanged?.invoke(freshUrl)
+                    return@withContext true
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 3. Fallback candidates
+        for (candidate in FALLBACK_CANDIDATES) {
+            if (candidate.equals(baseUrl.trimEnd('/'), ignoreCase = true)) continue
+            try {
+                val testUrl = URL("${candidate.trimEnd('/')}/products?limit=1")
+                val conn = testUrl.openConnection() as HttpURLConnection
+                conn.connectTimeout = 2500
+                conn.readTimeout = 2500
+                conn.setRequestProperty("Accept", "application/json")
+                conn.setRequestProperty("ngrok-skip-browser-warning", "true")
+                conn.setRequestProperty("bypass-tunnel-reminder", "true")
+                conn.setRequestProperty("User-Agent", "ReignAdminMobile/1.0")
+                if (conn.responseCode in 200..299) {
+                    baseUrl = candidate
+                    onBaseUrlAutoChanged?.invoke(candidate)
+                    return@withContext true
+                }
+            } catch (_: Exception) {}
+        }
+        false
+    }
+
+
+    // --- Authentication & 2FA ---
+    suspend fun login(identifier: String, pass: String, require2Fa: Boolean = true): Result<AdminAuthResult> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("identifier", identifier)
+            put("email", identifier)
+            put("password", pass)
+            put("require2FA", require2Fa)
+        }.toString()
+
+        request("/auth/login", "POST", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val is2FaRequired = root.optBoolean("require2FA", false)
+
+            if (is2FaRequired) {
+                val challenge = TwoFactorChallenge(
+                    tempToken = root.getString("tempToken"),
+                    email = root.optString("email", identifier),
+                    maskedIdentifier = root.optString("maskedIdentifier", identifier),
+                    message = root.optString("message", "2-Step Verification required."),
+                    devOtp = if (root.has("devOtp")) root.optString("devOtp") else null,
+                    expiresIn = root.optInt("expiresIn", 300),
+                    emailDispatched = root.optBoolean("emailDispatched", false),
+                    emailStatus = if (root.has("emailStatus") && !root.isNull("emailStatus")) root.getString("emailStatus") else null
+                )
+                AdminAuthResult.Requires2Fa(challenge)
+            } else {
+                val token = if (root.has("token") && root.getString("token").isNotBlank()) root.getString("token") else root.optString("accessToken", "")
+                val userObj = root.optJSONObject("user") ?: JSONObject()
+                val user = parseAdminUser(userObj, token)
+                authToken = token
+                AdminAuthResult.Success(user, token)
+            }
+        }
+    }
+
+    suspend fun verify2Fa(tempToken: String, otp: String): Result<Pair<AdminUser, String>> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("tempToken", tempToken)
+            put("otp", otp)
+        }.toString()
+
+        request("/auth/verify-2fa", "POST", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val token = if (root.has("token") && root.getString("token").isNotBlank()) root.getString("token") else root.optString("accessToken", "")
+            val userObj = root.optJSONObject("user") ?: JSONObject()
+            val user = parseAdminUser(userObj, token)
+            authToken = token
+            Pair(user, token)
+        }
+    }
+
+    suspend fun resend2Fa(tempToken: String): Result<TwoFactorChallenge> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("tempToken", tempToken)
+        }.toString()
+
+        request("/auth/resend-2fa", "POST", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            TwoFactorChallenge(
+                tempToken = tempToken,
+                email = root.optString("email", ""),
+                maskedIdentifier = root.optString("maskedIdentifier", ""),
+                message = root.optString("message", "A fresh security code has been dispatched."),
+                devOtp = if (root.has("devOtp")) root.optString("devOtp") else null,
+                expiresIn = root.optInt("expiresIn", 300),
+                emailDispatched = root.optBoolean("emailDispatched", false),
+                emailStatus = if (root.has("emailStatus") && !root.isNull("emailStatus")) root.getString("emailStatus") else null
+            )
+        }
+    }
+
+    private fun parseAdminUser(obj: JSONObject, token: String): AdminUser {
+        val id = obj.optString("id", obj.optString("userId", "ADM-1"))
+        val name = obj.optString("name", "Marcus Vance")
+        val email = obj.optString("email", "admin@reignshop.com")
+        val phone = obj.optString("phone", "+254 700 000 000")
+        val role = obj.optString("role", "SUPER_ADMIN").uppercase()
+        val isSuper = obj.optBoolean("isSuperAdmin", role == "SUPER_ADMIN" || email.equals("vincentnyasani02@gmail.com", ignoreCase = true))
+        val avatar = obj.optString("avatar", "")
+        return AdminUser(
+            id = id,
+            name = name,
+            email = email,
+            phone = phone,
+            role = role,
+            isSuperAdmin = isSuper,
+            token = token,
+            avatar = avatar,
+            branch = "48 Tech Avenue Flagship Hub"
+        )
+    }
+
+    // --- Stats & Dashboard ---
+    suspend fun fetchDashboardStats(): Result<DashboardStats> = withContext(Dispatchers.IO) {
+        request("/stats/dashboard").mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val metrics = root.optJSONObject("metrics") ?: JSONObject()
+            val totalRev = metrics.optDouble("totalRevenue", metrics.optDouble("grossRevenue", 0.0))
+            val totalOrders = metrics.optInt("totalOrders", 0)
+            val activeRepairs = metrics.optInt("activeRepairs", 0)
+            val lowStock = metrics.optInt("lowStockCount", 0)
+            val ridersOnline = metrics.optInt("ridersOnline", 0)
+            val branches = metrics.optInt("branchesCount", 1)
+
+            DashboardStats(
+                totalRevenue = totalRev,
+                totalOrdersCount = totalOrders,
+                activeRepairsCount = activeRepairs,
+                lowStockCount = lowStock,
+                ridersOnlineCount = ridersOnline,
+                branchesCount = branches
+            )
+        }
+    }
+
+    // --- Products ---
     suspend fun fetchProducts(): Result<List<AdminProduct>> = withContext(Dispatchers.IO) {
         request("/products?limit=150").mapCatching { jsonStr ->
             val root = JSONObject(jsonStr)
@@ -78,9 +387,13 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
                 val stock = obj.optInt("stock", 10)
                 val image = obj.optString("image", obj.optString("imageUrl", ""))
                 val rating = obj.optDouble("rating", 4.8)
-                val description = obj.optString("description", "")
+                val description = obj.optString("description", obj.optString("shortDescription", ""))
                 val brand = obj.optString("brand", "")
                 val sku = obj.optString("sku", id)
+                val isOnOffer = obj.optBoolean("isDealOfDay", obj.optBoolean("isOnOffer", false))
+                val origPrice = if (obj.has("originalPrice") && !obj.isNull("originalPrice")) obj.optDouble("originalPrice") else null
+                val badge = obj.optString("badge", "")
+
                 list.add(
                     AdminProduct(
                         id = id,
@@ -92,7 +405,10 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
                         rating = rating,
                         description = description,
                         brand = brand,
-                        sku = sku
+                        sku = sku,
+                        isOnOffer = isOnOffer,
+                        originalPrice = origPrice,
+                        badge = badge
                     )
                 )
             }
@@ -134,6 +450,26 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
         }
     }
 
+    suspend fun updateProduct(
+        productId: String,
+        name: String,
+        category: String,
+        price: Double,
+        stock: Int,
+        image: String,
+        description: String
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("title", name)
+            put("category", category)
+            put("price", price)
+            put("stock", stock)
+            put("image", image)
+            put("description", description)
+        }.toString()
+        request("/products/$productId", "PUT", payload).map { true }
+    }
+
     suspend fun updateProductStock(productId: String, newStock: Int): Result<Boolean> = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("stock", newStock)
@@ -141,10 +477,15 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
         request("/products/$productId", "PUT", payload).map { true }
     }
 
+    suspend fun toggleProductOffer(productId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        request("/products/$productId/toggle-offer", "POST", "{}").map { true }
+    }
+
     suspend fun deleteProduct(productId: String): Result<Boolean> = withContext(Dispatchers.IO) {
         request("/products/$productId", "DELETE").map { true }
     }
 
+    // --- Orders & Rider Dispatch ---
     suspend fun fetchOrders(): Result<List<AdminOrder>> = withContext(Dispatchers.IO) {
         request("/orders").mapCatching { jsonStr ->
             val root = JSONObject(jsonStr)
@@ -158,9 +499,14 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
                 val email = obj.optString("email", "")
                 val total = obj.optDouble("total", obj.optDouble("totalAmount", 0.0))
                 val paymentMethod = obj.optString("paymentMethod", "M-PESA")
+                val paymentStatus = obj.optString("paymentStatus", "PAID").uppercase()
                 val status = obj.optString("status", "PENDING").uppercase()
                 val date = obj.optString("date", obj.optString("dateCreated", "Recent"))
-                val address = obj.optString("shippingAddress", obj.optString("address", "Nairobi CBD"))
+                val address = obj.optString("shippingAddress", obj.optString("deliveryAddress", obj.optString("address", "Nairobi CBD")))
+                val orderType = obj.optString("orderType", "ecommerce")
+                val riderId = if (obj.has("riderId") && !obj.isNull("riderId")) obj.getString("riderId") else null
+                val riderStatus = if (obj.has("riderStatus") && !obj.isNull("riderStatus")) obj.getString("riderStatus") else null
+                val deliveryFee = obj.optDouble("deliveryFee", 150.0)
 
                 val itemsArr = obj.optJSONArray("items") ?: JSONArray()
                 val items = mutableListOf<AdminOrderItem>()
@@ -186,9 +532,14 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
                         items = items,
                         total = total,
                         paymentMethod = paymentMethod,
+                        paymentStatus = paymentStatus,
                         status = status,
                         date = date,
-                        deliveryAddress = address
+                        deliveryAddress = address,
+                        orderType = orderType,
+                        riderId = riderId,
+                        riderStatus = riderStatus,
+                        deliveryFee = deliveryFee
                     )
                 )
             }
@@ -203,6 +554,53 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
         request("/orders/$orderId/status", "PUT", payload).map { true }
     }
 
+    suspend fun fetchRiders(): Result<List<AdminRider>> = withContext(Dispatchers.IO) {
+        request("/rider/list").mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val arr = root.optJSONArray("riders") ?: JSONArray()
+            val list = mutableListOf<AdminRider>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    AdminRider(
+                        id = obj.optString("id", "RDR-${801 + i}"),
+                        name = obj.optString("name", "Samson Kimani"),
+                        phone = obj.optString("phone", "+254 712 900 800"),
+                        vehicleType = obj.optString("vehicleType", "Motorcycle"),
+                        vehiclePlate = obj.optString("vehiclePlate", "KMDF 492X"),
+                        rating = obj.optDouble("rating", 4.9),
+                        completedTrips = obj.optInt("completedTrips", 140),
+                        isOnline = obj.optBoolean("isOnline", true),
+                        depotBase = obj.optString("depotBase", "Molo Central Depot")
+                    )
+                )
+            }
+            list
+        }
+    }
+
+    suspend fun assignRiderToOrder(
+        orderId: String,
+        riderId: String,
+        riderFee: Double = 150.0,
+        returnEmptyCylinder: Boolean = false,
+        collectCash: Boolean = false,
+        cashAmount: Double = 0.0
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("orderId", orderId)
+            put("riderId", riderId)
+            put("riderFee", riderFee)
+            put("deliveryFeePayout", riderFee)
+            put("returnEmptyCylinder", returnEmptyCylinder)
+            put("collectCash", collectCash)
+            put("cashAmountToCollect", cashAmount)
+        }.toString()
+
+        request("/rider/assign", "POST", payload).map { true }
+    }
+
+    // --- Diagnostic Repairs ---
     suspend fun fetchRepairs(): Result<List<AdminRepairTicket>> = withContext(Dispatchers.IO) {
         request("/repairs").mapCatching { jsonStr ->
             val root = JSONObject(jsonStr)
@@ -302,12 +700,18 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
         request("/repairs/$ticketId/stage", "PUT", payload).map { true }
     }
 
+    // --- POS Sales ---
     suspend fun createPosOrder(
         customerName: String,
         customerPhone: String,
         items: List<PosCartItem>,
         paymentMethod: String,
-        total: Double
+        total: Double,
+        discountAmount: Double = 0.0,
+        mpesaReceiptCode: String = "",
+        splitCash: Double = 0.0,
+        splitMpesa: Double = 0.0,
+        loyaltyRedeemed: Int = 0
     ): Result<String> = withContext(Dispatchers.IO) {
         val itemsArr = JSONArray()
         for (item in items) {
@@ -323,18 +727,156 @@ class AdminApiClient(var baseUrl: String = "http://10.0.2.2:5000/api") {
 
         val payload = JSONObject().apply {
             put("customerName", customerName.ifBlank { "Walk-in POS Customer" })
+            put("customer", customerName.ifBlank { "Walk-in POS Customer" })
             put("phone", customerPhone.ifBlank { "N/A" })
             put("total", total)
             put("totalAmount", total)
+            put("discount", discountAmount)
             put("paymentMethod", paymentMethod)
+            if (mpesaReceiptCode.isNotBlank()) {
+                put("mpesaReceiptNumber", mpesaReceiptCode)
+                put("paymentReference", mpesaReceiptCode)
+            }
+            if (paymentMethod == "SPLIT") {
+                val splitObj = JSONObject().apply {
+                    put("cash", splitCash)
+                    put("mpesa", splitMpesa)
+                    put("ref", mpesaReceiptCode)
+                }
+                put("splitInfo", splitObj)
+            }
+            put("loyaltyRedeemed", loyaltyRedeemed)
             put("status", "DELIVERED")
+            put("paymentStatus", "PAID")
             put("items", itemsArr)
+            put("orderType", "pos")
             put("channel", "POS_TERMINAL")
         }.toString()
 
         request("/orders", "POST", payload).mapCatching { jsonStr ->
             val root = JSONObject(jsonStr)
-            root.optString("orderId", root.optString("id", "POS-${System.currentTimeMillis() % 100000}"))
+            val orderObj = root.optJSONObject("order") ?: root
+            orderObj.optString("orderId", orderObj.optString("id", "POS-${System.currentTimeMillis() % 100000}"))
+        }
+    }
+
+    // --- Staff & Admin Management (Super Admin) ---
+    suspend fun fetchStaffMembers(): Result<List<StaffMember>> = withContext(Dispatchers.IO) {
+        request("/auth/staff").mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val arr = root.optJSONArray("staff") ?: JSONArray()
+            val list = mutableListOf<StaffMember>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id", "")
+                val name = obj.optString("name", "Staff Member")
+                val email = obj.optString("email", "")
+                val phone = obj.optString("phone", "")
+                val role = obj.optString("role", "ADMIN").uppercase()
+                val status = obj.optString("status", "ACTIVE")
+                val isActive = obj.optBoolean("isActive", status.equals("ACTIVE", ignoreCase = true))
+                val isSuper = obj.optBoolean("isSuperAdmin", role == "SUPER_ADMIN" || email.equals("vincentnyasani02@gmail.com", ignoreCase = true))
+                val createdAt = obj.optString("createdAt", "")
+                list.add(
+                    StaffMember(
+                        id = id,
+                        name = name,
+                        email = email,
+                        phone = phone,
+                        role = role,
+                        status = status,
+                        isActive = isActive,
+                        isSuperAdmin = isSuper,
+                        createdAt = createdAt
+                    )
+                )
+            }
+            list
+        }
+    }
+
+    suspend fun createStaffMember(
+        name: String,
+        email: String,
+        phone: String,
+        role: String,
+        pass: String,
+        branch: String = "48 Tech Avenue Flagship Hub"
+    ): Result<StaffMember> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("name", name)
+            put("email", email)
+            put("phone", phone)
+            put("role", role)
+            put("password", pass)
+            put("branch", branch)
+        }.toString()
+
+        request("/auth/staff", "POST", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val obj = root.optJSONObject("user") ?: JSONObject()
+            val id = obj.optString("id", "")
+            val parsedName = obj.optString("name", name)
+            val parsedEmail = obj.optString("email", email)
+            val parsedPhone = obj.optString("phone", phone)
+            val parsedRole = obj.optString("role", role).uppercase()
+            val status = obj.optString("status", "ACTIVE")
+            val isActive = obj.optBoolean("isActive", true)
+            val isSuper = obj.optBoolean("isSuperAdmin", false)
+            StaffMember(
+                id = id,
+                name = parsedName,
+                email = parsedEmail,
+                phone = parsedPhone,
+                role = parsedRole,
+                status = status,
+                isActive = isActive,
+                isSuperAdmin = isSuper
+            )
+        }
+    }
+
+    suspend fun updateStaffStatus(userId: String, active: Boolean): Result<StaffMember> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("isActive", active)
+            put("status", if (active) "ACTIVE" else "DISABLED")
+        }.toString()
+
+        request("/auth/staff/$userId/status", "PUT", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            val obj = root.optJSONObject("user") ?: JSONObject()
+            val id = obj.optString("id", userId)
+            val parsedName = obj.optString("name", "Staff Member")
+            val parsedEmail = obj.optString("email", "")
+            val parsedPhone = obj.optString("phone", "")
+            val parsedRole = obj.optString("role", "ADMIN").uppercase()
+            val status = obj.optString("status", if (active) "ACTIVE" else "DISABLED")
+            val isActive = obj.optBoolean("isActive", active)
+            val isSuper = obj.optBoolean("isSuperAdmin", false)
+            StaffMember(
+                id = id,
+                name = parsedName,
+                email = parsedEmail,
+                phone = parsedPhone,
+                role = parsedRole,
+                status = status,
+                isActive = isActive,
+                isSuperAdmin = isSuper
+            )
+        }
+    }
+
+    suspend fun promptCustomerMpesa(phone: String, amount: Double, orderId: String? = null): Result<String> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("phone", phone)
+            put("phoneNumber", phone)
+            put("amount", amount)
+            orderId?.let { put("orderId", it) }
+        }.toString()
+
+        request("/payments/stk-push", "POST", payload).mapCatching { jsonStr ->
+            val root = JSONObject(jsonStr)
+            root.optString("message", "M-Pesa STK Push prompt sent to $phone.")
         }
     }
 }

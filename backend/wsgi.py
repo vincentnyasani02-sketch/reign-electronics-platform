@@ -1,4 +1,11 @@
 import os
+import sys
+from pathlib import Path
+
+backend_dir = Path(__file__).resolve().parent
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
+
 import logging
 from waitress import serve
 from app import create_app
@@ -27,13 +34,22 @@ if __name__ == "__main__":
         print(f"  Public Domain / URL: {public_url}")
     print("=" * 60 + "\n")
 
-    logger.info(f"Starting Waitress production WSGI server on {host}:{port} with {threads} threads...")
-    serve(
-        app,
-        host=host,
-        port=port,
-        threads=threads,
-        connection_limit=int(os.getenv("WAITRESS_CONNECTION_LIMIT", 1000)),
-        channel_timeout=int(os.getenv("WAITRESS_TIMEOUT", 30)),
-        ident="ReignEnterprise/1.0"
-    )
+    import time
+    while True:
+        try:
+            logger.info(f"Starting Waitress production WSGI server on {host}:{port} with {threads} threads...")
+            serve(
+                app,
+                host=host,
+                port=port,
+                threads=threads,
+                connection_limit=int(os.getenv("WAITRESS_CONNECTION_LIMIT", 1000)),
+                channel_timeout=int(os.getenv("WAITRESS_TIMEOUT", 60)),
+                ident="ReignEnterprise/1.0"
+            )
+        except (KeyboardInterrupt, SystemExit):
+            logger.info("WSGI server clean shutdown signal received.")
+            break
+        except Exception as err:
+            logger.error(f"WSGI server encountered exception: {err}. Auto-recovering in 2 seconds...")
+            time.sleep(2)

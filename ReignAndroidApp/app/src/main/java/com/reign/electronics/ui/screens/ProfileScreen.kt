@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowForwardIos
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Reviews
 import androidx.compose.material.icons.filled.Settings
@@ -43,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,22 +62,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reign.electronics.data.repository.AuthRepository
 import com.reign.electronics.ui.theme.*
 import com.reign.electronics.ui.viewmodel.MainViewModel
 
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Public
+import com.reign.electronics.ui.components.ServerSettingsDialog
+
 @Composable
 fun ProfileScreen(
     viewModel: MainViewModel,
     onNavigateToRepairs: () -> Unit,
     onNavigateToCart: () -> Unit,
+    onNavigateToOrders: () -> Unit = {},
     onNavigateToAuth: () -> Unit
 ) {
     val user by viewModel.userProfile.collectAsState()
     val wishlistIds by viewModel.wishlistIds.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val orders by viewModel.orders.collectAsState()
+    var showServerConfig by remember { mutableStateOf(false) }
+
+    if (showServerConfig) {
+        ServerSettingsDialog(
+            viewModel = viewModel,
+            onDismiss = { showServerConfig = false }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -90,57 +108,105 @@ fun ProfileScreen(
                     .background(JumiaOrange)
                     .padding(horizontal = 16.dp, vertical = 20.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val initials = if (user.name.isNotBlank()) {
-                        user.name.trim().split(" ").filter { it.isNotBlank() }.map { it.first() }.take(2).joinToString("").uppercase()
-                    } else "R"
+                if (user.isLoggedIn) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val initials = if (user.name.isNotBlank()) {
+                            user.name.trim().split(" ").filter { it.isNotBlank() }.map { it.first() }.take(2).joinToString("").uppercase()
+                        } else "R"
 
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initials,
+                                color = JumiaOrange,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Welcome, ${user.name}",
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = user.email,
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 12.5.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color.White.copy(alpha = 0.25f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "REIGN VIP MEMBER",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = initials,
-                            color = JumiaOrange,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Welcome, ${user.name}",
+                            text = "Welcome to Reign Electronics",
                             color = Color.White,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = user.email,
-                            color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 12.5.sp
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+                        Text(
+                            text = "Sign in or create an account to view orders & earn 150 points",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = onNavigateToAuth,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color.White.copy(alpha = 0.25f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .weight(1f)
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White)
                             ) {
-                                Text(
-                                    text = "REIGN VIP MEMBER",
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Text("SIGN IN", color = JumiaOrange, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onNavigateToAuth,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                border = BorderStroke(1.5.dp, Color.White)
+                            ) {
+                                Text("CREATE ACCOUNT", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -164,7 +230,7 @@ fun ProfileScreen(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    ProfileStatItem(count = user.totalOrders.toString(), label = "Orders")
+                    ProfileStatItem(count = orders.size.toString(), label = "Orders")
                     ProfileStatItem(count = wishlistIds.size.toString(), label = "Wishlist")
                     ProfileStatItem(count = "${user.loyaltyPoints}", label = "Reign Points")
                     ProfileStatItem(count = user.activeRepairs.toString(), label = "Repairs")
@@ -195,9 +261,9 @@ fun ProfileScreen(
                     ProfileMenuRow(
                         icon = Icons.Default.ShoppingBag,
                         iconTint = JumiaOrange,
-                        title = "Orders",
-                        subtitle = "Track active shipments and order history",
-                        onClick = { viewModel.showSnackbar("Opening active orders...") }
+                        title = "Orders & Receipts",
+                        subtitle = "${orders.size} orders recorded • View & print receipts",
+                        onClick = onNavigateToOrders
                     )
                     Divider(color = Color(0xFFF1F1F2))
 
@@ -261,6 +327,15 @@ fun ProfileScreen(
                     Divider(color = Color(0xFFF1F1F2))
 
                     ProfileMenuRow(
+                        icon = Icons.Default.Receipt,
+                        iconTint = Slate900,
+                        title = "Thermal Receipts & Tax Invoices",
+                        subtitle = "Print ESC/POS, Bluetooth, or PDF receipts",
+                        onClick = onNavigateToOrders
+                    )
+                    Divider(color = Color(0xFFF1F1F2))
+
+                    ProfileMenuRow(
                         icon = Icons.Default.LocationOn,
                         iconTint = EmeraldGreen,
                         title = "Address Book",
@@ -279,6 +354,15 @@ fun ProfileScreen(
                     Divider(color = Color(0xFFF1F1F2))
 
                     ProfileMenuRow(
+                        icon = Icons.Default.Public,
+                        iconTint = JumiaOrange,
+                        title = "Cloud Host & Server Settings",
+                        subtitle = "Configure Cloud Host / Local Wi-Fi API",
+                        onClick = { showServerConfig = true }
+                    )
+                    Divider(color = Color(0xFFF1F1F2))
+
+                    ProfileMenuRow(
                         icon = Icons.Default.HelpOutline,
                         iconTint = JumiaOrange,
                         title = "Warranty & Return Policy",
@@ -290,7 +374,7 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // 5. Logout Button
+        // 5. Auth Action Button
         item {
             Box(
                 modifier = Modifier
@@ -298,31 +382,57 @@ fun ProfileScreen(
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Button(
-                    onClick = {
-                        viewModel.logoutUser()
-                        onNavigateToAuth()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ExitToApp,
-                        contentDescription = "LOG OUT",
-                        tint = JumiaRed,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "LOG OUT",
-                        color = JumiaRed,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                if (user.isLoggedIn) {
+                    Button(
+                        onClick = {
+                            viewModel.logoutUser()
+                            onNavigateToAuth()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ExitToApp,
+                            contentDescription = "LOG OUT",
+                            tint = JumiaRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "LOG OUT",
+                            color = JumiaRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onNavigateToAuth,
+                        colors = ButtonDefaults.buttonColors(containerColor = JumiaOrange),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "SIGN IN",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "SIGN IN / CREATE ACCOUNT",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))

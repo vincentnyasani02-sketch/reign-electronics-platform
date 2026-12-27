@@ -3,6 +3,7 @@ package com.reign.electronics.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reign.electronics.data.model.CartItem
+import com.reign.electronics.data.model.Order
 import com.reign.electronics.data.model.Product
 import com.reign.electronics.data.model.RepairIntakeMethod
 import com.reign.electronics.data.model.RepairTicket
@@ -21,8 +22,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 
-class MainViewModel : ViewModel() {
+@HiltViewModel
+class MainViewModel @Inject constructor() : ViewModel() {
 
     val categories = ProductRepository.categories
     val userProfile: StateFlow<User> = AuthRepository.currentUser
@@ -78,6 +82,13 @@ class MainViewModel : ViewModel() {
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    // Orders & Receipts Management
+    private val _orders = MutableStateFlow<List<Order>>(createSampleOrders())
+    val orders: StateFlow<List<Order>> = _orders.asStateFlow()
+
+    private val _lastPlacedOrder = MutableStateFlow<Order?>(null)
+    val lastPlacedOrder: StateFlow<Order?> = _lastPlacedOrder.asStateFlow()
+
     // Real-Time Store Sync State
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -89,11 +100,12 @@ class MainViewModel : ViewModel() {
     val isOnline: StateFlow<Boolean> = com.reign.electronics.util.NetworkMonitor.isOnline
 
     init {
-        // Initial Cart Sync
+        // Initial Cart & Orders Sync
         viewModelScope.launch(Dispatchers.IO) {
             val user = userProfile.value
             if (user.isLoggedIn && user.id.isNotBlank()) {
                 fetchCartFromBackend(user.id)
+                fetchOrdersFromBackend(user.id)
             }
         }
 
@@ -281,10 +293,40 @@ class MainViewModel : ViewModel() {
         deliveryMethod: String = "Doorstep Delivery",
         deliveryFee: Double = 0.0,
         pickupStation: String? = null
-    ) {
+    ): Order {
+        val dateStr = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+        val user = userProfile.value
+        val hasGas = items.any { it.product.category.contains("gas", ignoreCase = true) || it.product.title.contains("Gas", ignoreCase = true) }
+        val orderType = if (hasGas) "lpg_delivery" else "ecommerce"
+
+        val newOrder = Order(
+            orderId = orderId,
+            userId = user.id,
+            customerName = user.name,
+            customerEmail = user.email,
+            customerPhone = user.phone,
+            itemsSummary = if (items.isNotEmpty()) items.joinToString(", ") { "${it.product.title} (${it.quantity}x)" } else "Assorted Electronics & Goods",
+            totalAmount = total,
+            deliveryFee = deliveryFee,
+            paymentMethod = paymentMethod,
+            paymentStatus = if (paymentMethod.contains("Delivery", ignoreCase = true)) "Pending (Pay on Delivery)" else "Paid",
+            status = "Processing",
+            deliveryAddress = address,
+            deliveryMethod = deliveryMethod,
+            pickupStation = pickupStation,
+            orderType = orderType,
+            dateCreated = dateStr,
+            items = items
+        )
+
+        // Immediate local state update for UI responsiveness & instant receipt printing
+        val currentOrders = _orders.value.toMutableList()
+        currentOrders.add(0, newOrder)
+        _orders.value = currentOrders
+        _lastPlacedOrder.value = newOrder
+
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val user = userProfile.value
                 val itemsArr = JSONArray()
                 items.forEach { item ->
                     itemsArr.put(JSONObject().apply {
@@ -294,7 +336,6 @@ class MainViewModel : ViewModel() {
                         put("quantity", item.quantity)
                     })
                 }
-                val hasGas = items.any { it.product.category.contains("gas", ignoreCase = true) || it.product.title.contains("Gas", ignoreCase = true) }
                 val gasItem = items.firstOrNull { it.product.category.contains("gas", ignoreCase = true) || it.product.title.contains("Gas", ignoreCase = true) }
 
                 val json = JSONObject().apply {
@@ -333,6 +374,152 @@ class MainViewModel : ViewModel() {
                 android.util.Log.w("MainViewModel", "Order sync deferred: ${e.message}")
             }
         }
+        return newOrder
+    }
+
+    fun fetchOrdersFromBackend(userId: String) {
+        if (userId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val res = ApiClient.get("/orders?userId=$userId")
+                if (res.isSuccess) {
+                    val body = res.getOrNull() ?: ""
+                    val json = JSONObject(body)
+                    if (json.optBoolean("success", false) && json.has("orders")) {
+                        val ordersArr = json.getJSONArray("orders")
+                        val loadedOrders = mutableListOf<Order>()
+                        for (i in 0 until ordersArr.length()) {
+                            val oObj = ordersArr.getJSONObject(i)
+                            val oid = oObj.optString("order_id", oObj.optString("orderId", "REG-ORD-$i"))
+                            val cust = oObj.optString("customer_name", oObj.optString("customer", "Customer"))
+                            val email = oObj.optString("customer_email", oObj.optString("email", ""))
+                            val phone = oObj.optString("customer_phone", oObj.optString("phone", ""))
+                            val summary = oObj.optString("items_summary", oObj.optString("itemsSummary", "Ordered Goods"))
+                            val total = oObj.optDouble("total_amount", oObj.optDouble("total", 0.0))
+                            val fee = oObj.optDouble("delivery_fee", oObj.optDouble("deliveryFee", 0.0))
+                            val pay = oObj.optString("payment_method", oObj.optString("payment", "M-Pesa"))
+                            val payStat = oObj.optString("payment_status", "Paid")
+                            val stat = oObj.optString("status", "Processing")
+                            val addr = oObj.optString("delivery_address", oObj.optString("address", "Nairobi / Molo"))
+                            val dMethod = oObj.optString("delivery_method", "Doorstep Delivery")
+                            val station = oObj.optString("pickup_location", "")
+                            val oType = oObj.optString("order_type", "ecommerce")
+                            val dt = oObj.optString("created_at", "Recent")
+
+                            loadedOrders.add(
+                                Order(
+                                    orderId = oid,
+                                    userId = userId,
+                                    customerName = cust,
+                                    customerEmail = email,
+                                    customerPhone = phone,
+                                    itemsSummary = summary,
+                                    totalAmount = total,
+                                    deliveryFee = fee,
+                                    paymentMethod = pay,
+                                    paymentStatus = payStat,
+                                    status = stat,
+                                    deliveryAddress = addr,
+                                    deliveryMethod = dMethod,
+                                    pickupStation = station.ifBlank { null },
+                                    orderType = oType,
+                                    dateCreated = dt
+                                )
+                            )
+                        }
+                        if (loadedOrders.isNotEmpty()) {
+                            _orders.value = loadedOrders
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MainViewModel", "Could not fetch orders from backend: ${e.message}")
+            }
+        }
+    }
+
+    private fun createSampleOrders(): List<Order> {
+        val sampleItems1 = listOf(
+            CartItem(
+                product = Product(
+                    id = "PROD-101",
+                    title = "Sony WH-1000XM5 Noise Cancelling Headphones",
+                    category = "Audio & Sound",
+                    price = 38500.0,
+                    imageUrl = "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80",
+                    shortDescription = "Industry leading noise cancellation with dual processors",
+                    fullDescription = "Industry leading noise cancellation with dual processors"
+                ),
+                quantity = 1
+            ),
+            CartItem(
+                product = Product(
+                    id = "PROD-102",
+                    title = "Anker 65W GaN Fast Wall Charger",
+                    category = "Accessories",
+                    price = 4200.0,
+                    imageUrl = "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=800&auto=format&fit=crop&q=80",
+                    shortDescription = "Ultra compact high speed charger for laptops and phones",
+                    fullDescription = "Ultra compact high speed charger for laptops and phones"
+                ),
+                quantity = 1
+            )
+        )
+
+        val sampleItems2 = listOf(
+            CartItem(
+                product = Product(
+                    id = "PROD-LPG-13KG",
+                    title = "Total Energies Gas 13kg (Refill + Regulator)",
+                    category = "Cooking Gas (LPG)",
+                    price = 3200.0,
+                    imageUrl = "https://images.unsplash.com/photo-1542013936693-884638332954?w=800&auto=format&fit=crop&q=80",
+                    shortDescription = "Official TotalEnergies 13kg cylinder refill with quick delivery",
+                    fullDescription = "Official TotalEnergies 13kg cylinder refill with quick delivery"
+                ),
+                quantity = 1
+            )
+        )
+
+        return listOf(
+            Order(
+                orderId = "REG-ORD-8821",
+                userId = "USR-001",
+                customerName = "Vincent Nyasani",
+                customerEmail = "vincent@reignshop.com",
+                customerPhone = "+254 712 345 678",
+                itemsSummary = "Sony WH-1000XM5 (1x), Anker 65W GaN Charger (1x)",
+                totalAmount = 42700.0,
+                deliveryFee = 0.0,
+                paymentMethod = "ReignPay / M-Pesa (Ref: QK9182XZ)",
+                paymentStatus = "Paid",
+                status = "Delivered",
+                deliveryAddress = "Molo Town CBD Flagship Pickup Hub",
+                deliveryMethod = "Pickup Station",
+                pickupStation = "Molo Town Central Hub",
+                orderType = "ecommerce",
+                dateCreated = "Yesterday, 14:22",
+                items = sampleItems1
+            ),
+            Order(
+                orderId = "REG-GAS-4412",
+                userId = "USR-001",
+                customerName = "Vincent Nyasani",
+                customerEmail = "vincent@reignshop.com",
+                customerPhone = "+254 712 345 678",
+                itemsSummary = "Total Energies Gas 13kg Refill",
+                totalAmount = 3450.0,
+                deliveryFee = 250.0,
+                paymentMethod = "Pay on Delivery (Cash)",
+                paymentStatus = "Paid",
+                status = "Delivered",
+                deliveryAddress = "Posta Road, Apartment 3B, Molo",
+                deliveryMethod = "Doorstep Express Delivery",
+                orderType = "lpg_delivery",
+                dateCreated = "2 days ago, 10:15",
+                items = sampleItems2
+            )
+        )
     }
 
     fun toggleWishlist(productId: String) {

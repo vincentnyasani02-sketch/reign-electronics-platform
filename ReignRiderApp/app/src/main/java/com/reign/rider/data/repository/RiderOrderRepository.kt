@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import com.reign.rider.util.RiderNotificationHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,6 +26,8 @@ object RiderOrderRepository {
     private const val PREFS_KEY_RIDER_ID = "logged_in_rider_id"
     private const val PREFS_KEY_IS_LOGGED_IN = "is_rider_logged_in"
     private var appContext: Context? = null
+    private var lastAlertedOrderId: String? = null
+    private var pollingJob: Job? = null
 
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
@@ -95,6 +100,7 @@ object RiderOrderRepository {
             _riderProfile.update { it.copy(id = savedId) }
             _isLoggedIn.value = true
             syncWithBackend()
+            startPeriodicPolling()
         } else {
             // First install or logged out: REQUIRE LOGIN OR SIGNUP
             _riderProfile.update { it.copy(id = "") }
@@ -133,6 +139,7 @@ object RiderOrderRepository {
                         _isLoggedIn.value = true
                         saveAuthSession(newProfile.id)
                         syncWithBackend()
+                        startPeriodicPolling()
                         return@withContext Result.success(newProfile)
                     }
                 }
@@ -162,6 +169,7 @@ object RiderOrderRepository {
                         _isLoggedIn.value = true
                         saveAuthSession(profile.id)
                         syncWithBackend()
+                        startPeriodicPolling()
                         return@withContext Result.success(profile)
                     }
                 }
@@ -176,6 +184,8 @@ object RiderOrderRepository {
 
     fun logout() {
         _isLoggedIn.value = false
+        pollingJob?.cancel()
+        lastAlertedOrderId = null
         appContext?.let { ctx ->
             val prefs = ctx.getSharedPreferences("reign_rider_prefs", Context.MODE_PRIVATE)
             prefs.edit().putBoolean(PREFS_KEY_IS_LOGGED_IN, false).apply()
@@ -255,6 +265,21 @@ object RiderOrderRepository {
                             cashAmountToCollect = first.optDouble("cashAmountToCollect", 0.0)
                         )
 
+                        if (riderStatus in listOf("INCOMING", "ACCEPTED")) {
+                            if (lastAlertedOrderId != orderId) {
+                                lastAlertedOrderId = orderId
+                                appContext?.let { ctx ->
+                                    RiderNotificationHelper.showDeliveryAssignment(
+                                        context = ctx,
+                                        orderId = orderId,
+                                        customer = order.customerName,
+                                        destination = order.deliveryAddress,
+                                        payoutKsh = order.deliveryFeePayout
+                                    )
+                                }
+                            }
+                        }
+
                         if (riderStatus == "INCOMING") {
                             _incomingOrder.value = order
                         } else if (riderStatus in listOf("ACCEPTED", "PICKED_UP", "ARRIVED")) {
@@ -270,6 +295,18 @@ object RiderOrderRepository {
                 }
             } catch (e: Exception) {
                 Log.w("RiderOrderRepository", "Backend sync deferred: ${e.message}")
+            }
+        }
+    }
+
+    fun startPeriodicPolling() {
+        pollingJob?.cancel()
+        pollingJob = CoroutineScope(Dispatchers.IO).launch {
+            while (true) {
+                delay(15000)
+                if (_isLoggedIn.value && _riderProfile.value.id.isNotBlank()) {
+                    syncWithBackend()
+                }
             }
         }
     }

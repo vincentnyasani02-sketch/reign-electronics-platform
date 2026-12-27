@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.LinearEasing
@@ -70,21 +72,23 @@ fun ReignTopBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
-            // Row 1: Brand & Actions
+            // Row 1: Brand & Actions (Responsive & Never Overflowing)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Reign Brand Logo (Jumia reference completely removed)
+                // Reign Brand Logo
                 Row(
+                    modifier = Modifier.weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(Color.White),
                         contentAlignment = Alignment.Center
@@ -92,28 +96,28 @@ fun ReignTopBar(
                         Text(
                             text = "R",
                             color = JumiaOrange,
-                            fontSize = 19.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Black
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(7.dp))
 
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "REIGN",
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 19.sp,
-                                letterSpacing = 1.sp
+                                fontSize = 18.sp,
+                                letterSpacing = 0.8.sp
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "EXPRESS",
                                 color = Color(0xFF1E1E1E),
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 letterSpacing = 0.5.sp
                             )
                         }
@@ -121,10 +125,14 @@ fun ReignTopBar(
                             text = "Electronics & Mali Mali Store",
                             color = Color.White.copy(alpha = 0.95f),
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(4.dp))
 
                 // Actions: Refresh/Sync, Notification & Cart
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,23 +152,23 @@ fun ReignTopBar(
 
                     IconButton(
                         onClick = onRefreshClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Sync Catalog & Settings",
                             tint = Color.White,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(20.dp)
                                 .rotate(rotation)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
 
                     IconButton(
                         onClick = onNotificationClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         BadgedBox(
                             badge = {
@@ -182,16 +190,16 @@ fun ReignTopBar(
                                 imageVector = Icons.Default.Notifications,
                                 contentDescription = "Notifications",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
 
                     IconButton(
                         onClick = onCartClick,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         BadgedBox(
                             badge = {
@@ -213,20 +221,20 @@ fun ReignTopBar(
                                 imageVector = Icons.Default.ShoppingCart,
                                 contentDescription = "Cart",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Row 2: Live Interactive Search Input (Shows what the user types in real-time)
+            // Row 2: Live Interactive Search Input
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.White)
                     .clickable { onSearchClick() }
@@ -241,7 +249,7 @@ fun ReignTopBar(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
                         tint = JumiaOrange,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -254,8 +262,9 @@ fun ReignTopBar(
                             Text(
                                 text = "Search laptops, gas, audio, mali mali...",
                                 color = Color(0xFF888888),
-                                fontSize = 13.5.sp,
-                                maxLines = 1
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -269,7 +278,7 @@ fun ReignTopBar(
                             },
                             textStyle = TextStyle(
                                 color = Color(0xFF1E1E1E),
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             cursorBrush = SolidColor(JumiaOrange),
@@ -283,13 +292,13 @@ fun ReignTopBar(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = { onSearchQueryChange("") },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear search",
                                 tint = Color(0xFF666666),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     } else {
@@ -297,7 +306,7 @@ fun ReignTopBar(
                             imageVector = Icons.Default.Mic,
                             contentDescription = "Voice Search",
                             tint = JumiaOrange,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }

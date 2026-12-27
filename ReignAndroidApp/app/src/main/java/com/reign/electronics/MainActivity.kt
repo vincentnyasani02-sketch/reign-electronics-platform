@@ -4,22 +4,24 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -37,26 +39,29 @@ import com.reign.electronics.ui.screens.AuthScreen
 import com.reign.electronics.ui.screens.CartScreen
 import com.reign.electronics.ui.screens.CatalogScreen
 import com.reign.electronics.ui.screens.HomeScreen
+import com.reign.electronics.ui.screens.OrdersScreen
 import com.reign.electronics.ui.screens.ProductDetailScreen
 import com.reign.electronics.ui.screens.ProfileScreen
 import com.reign.electronics.ui.screens.RepairsScreen
 import com.reign.electronics.ui.theme.ReignTheme
 import com.reign.electronics.ui.viewmodel.MainViewModel
 import com.reign.electronics.util.NotificationHelper
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
     private val requestNotificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            // Android 13+ Notification permission result
-        }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         // Initialize singletons with application context
+        com.reign.electronics.data.network.ApiClient.init(applicationContext)
         com.reign.electronics.util.NetworkMonitor.init(applicationContext)
         AuthRepository.init(applicationContext)
         ProductRepository.init(applicationContext)
@@ -64,7 +69,6 @@ class MainActivity : ComponentActivity() {
         com.reign.electronics.data.repository.RepairRepository.init()
         NotificationHelper.init(applicationContext)
 
-        // Request notification permission for Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -82,7 +86,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Automatically sync latest catalog & settings whenever user returns to the app
         viewModel.syncAll(showFeedback = false)
     }
 }
@@ -102,6 +105,9 @@ fun ReignAppRoot(viewModel: MainViewModel) {
     val isOnline by viewModel.isOnline.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val context = LocalContext.current
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
+
     LaunchedEffect(snackbarMsg) {
         snackbarMsg?.let {
             snackbarHostState.showSnackbar(
@@ -120,44 +126,64 @@ fun ReignAppRoot(viewModel: MainViewModel) {
         Screen.Profile.route
     )
 
+    fun navigateToTab(screenRoute: String) {
+        if (screenRoute == currentRoute) return
+        navController.navigate(screenRoute) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Top-tier store app BackHandler
+    BackHandler(enabled = true) {
+        if (!isTopLevelScreen) {
+            navController.popBackStack()
+        } else if (currentRoute != Screen.Home.route) {
+            navigateToTab(Screen.Home.route)
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressTime < 2000L) {
+                (context as? android.app.Activity)?.finish()
+            } else {
+                lastBackPressTime = now
+                Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            if (isTopLevelScreen && currentRoute != Screen.Cart.route) {
+            AnimatedVisibility(
+                visible = isTopLevelScreen && currentRoute != Screen.Cart.route,
+                enter = slideInVertically(
+                    initialOffsetY = { -it },
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(
+                    targetOffsetY = { -it },
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(160))
+            ) {
                 ReignTopBar(
                     searchQuery = searchQuery,
                     onSearchQueryChange = { newQuery ->
                         viewModel.setSearchQuery(newQuery)
                         if (newQuery.isNotBlank() && currentRoute != Screen.Catalog.route) {
-                            navController.navigate(Screen.Catalog.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            navigateToTab(Screen.Catalog.route)
                         }
                     },
                     onSearchClick = {
                         if (currentRoute != Screen.Catalog.route) {
-                            navController.navigate(Screen.Catalog.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            navigateToTab(Screen.Catalog.route)
                         }
                     },
                     onCartClick = {
-                        navController.navigate(Screen.Cart.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navigateToTab(Screen.Cart.route)
                     },
                     cartCount = cartCount,
                     wishlistCount = wishlistIds.size,
@@ -169,18 +195,20 @@ fun ReignAppRoot(viewModel: MainViewModel) {
             }
         },
         bottomBar = {
-            if (isTopLevelScreen) {
+            AnimatedVisibility(
+                visible = isTopLevelScreen,
+                enter = slideInVertically(
+                    initialOffsetY = { it },
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(200)),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(160))
+            ) {
                 ReignBottomNav(
                     currentRoute = currentRoute,
-                    onNavigate = { screen ->
-                        navController.navigate(screen.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onNavigate = { screen -> navigateToTab(screen.route) },
                     cartCount = cartCount
                 )
             }
@@ -189,22 +217,33 @@ fun ReignAppRoot(viewModel: MainViewModel) {
         NavHost(
             navController = navController,
             startDestination = if (user.isLoggedIn) Screen.Home.route else Screen.Auth.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = {
+                fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
+                scaleIn(initialScale = 0.985f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
+                scaleIn(initialScale = 0.985f, animationSpec = tween(220, easing = LinearOutSlowInEasing))
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(160, easing = FastOutLinearInEasing))
+            }
         ) {
             composable(Screen.Home.route) {
                 if (!isOnline) {
                     com.reign.electronics.ui.components.OfflineScreen(
+                        viewModel = viewModel,
                         onRetry = { viewModel.syncAll(showFeedback = true) }
                     )
                 } else {
                     HomeScreen(
                         viewModel = viewModel,
-                        onNavigateToCatalog = {
-                            navController.navigate(Screen.Catalog.route)
-                        },
-                        onNavigateToRepairs = {
-                            navController.navigate(Screen.Repairs.route)
-                        },
+                        onNavigateToCatalog = { navigateToTab(Screen.Catalog.route) },
+                        onNavigateToRepairs = { navigateToTab(Screen.Repairs.route) },
                         onProductClick = { productId ->
                             navController.navigate(Screen.ProductDetail.createRoute(productId))
                         }
@@ -215,6 +254,7 @@ fun ReignAppRoot(viewModel: MainViewModel) {
             composable(Screen.Catalog.route) {
                 if (!isOnline) {
                     com.reign.electronics.ui.components.OfflineScreen(
+                        viewModel = viewModel,
                         onRetry = { viewModel.syncAll(showFeedback = true) }
                     )
                 } else {
@@ -234,21 +274,16 @@ fun ReignAppRoot(viewModel: MainViewModel) {
             composable(Screen.Cart.route) {
                 CartScreen(
                     viewModel = viewModel,
-                    onNavigateToShop = {
-                        navController.navigate(Screen.Catalog.route)
-                    }
+                    onNavigateToShop = { navigateToTab(Screen.Catalog.route) }
                 )
             }
 
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     viewModel = viewModel,
-                    onNavigateToRepairs = {
-                        navController.navigate(Screen.Repairs.route)
-                    },
-                    onNavigateToCart = {
-                        navController.navigate(Screen.Cart.route)
-                    },
+                    onNavigateToRepairs = { navigateToTab(Screen.Repairs.route) },
+                    onNavigateToCart = { navigateToTab(Screen.Cart.route) },
+                    onNavigateToOrders = { navController.navigate(Screen.Orders.route) },
                     onNavigateToAuth = {
                         navController.navigate(Screen.Auth.route) {
                             popUpTo(0) { inclusive = true }
@@ -258,12 +293,71 @@ fun ReignAppRoot(viewModel: MainViewModel) {
             }
 
             composable(
+                route = Screen.Orders.route,
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it },
+                        animationSpec = tween(300, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(240))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(180))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it },
+                        animationSpec = tween(300, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(200))
+                }
+            ) {
+                OrdersScreen(
+                    viewModel = viewModel,
+                    onBackClick = { navController.popBackStack() },
+                    onNavigateToShop = { navigateToTab(Screen.Catalog.route) }
+                )
+            }
+
+            composable(
                 route = Screen.ProductDetail.route,
-                arguments = listOf(navArgument("productId") { type = NavType.StringType })
+                arguments = listOf(navArgument("productId") { type = NavType.StringType }),
+                enterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { it },
+                        animationSpec = tween(320, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(250))
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { -it },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(180))
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        initialOffsetX = { -it },
+                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(220))
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        targetOffsetX = { it },
+                        animationSpec = tween(320, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(220))
+                }
             ) { backStackEntry ->
                 val productId = backStackEntry.arguments?.getString("productId") ?: ""
                 if (!isOnline) {
                     com.reign.electronics.ui.components.OfflineScreen(
+                        viewModel = viewModel,
                         onRetry = { viewModel.syncAll(showFeedback = true) }
                     )
                 } else {
@@ -271,7 +365,7 @@ fun ReignAppRoot(viewModel: MainViewModel) {
                         productId = productId,
                         viewModel = viewModel,
                         onBackClick = { navController.popBackStack() },
-                        onCartClick = { navController.navigate(Screen.Cart.route) }
+                        onCartClick = { navigateToTab(Screen.Cart.route) }
                     )
                 }
             }
@@ -291,8 +385,6 @@ fun ReignAppRoot(viewModel: MainViewModel) {
                     }
                 )
             }
-
-
         }
     }
 }

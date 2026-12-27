@@ -247,6 +247,57 @@ fun RepairProgressCard(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Action Buttons: Print Receipt & Share
+            val context = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        com.reign.electronics.util.ReceiptPrinterHelper.printRepairReceipt(context, ticket)
+                    },
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        contentColor = ReignOrange
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ReignOrange)
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Default.Storefront,
+                        contentDescription = "Print Receipt",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Print Receipt",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                androidx.compose.material3.Button(
+                    onClick = {
+                        com.reign.electronics.util.ReceiptPrinterHelper.shareRepairTicket(context, ticket)
+                    },
+                    modifier = Modifier.weight(1f).height(38.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Slate900
+                    )
+                ) {
+                    Text(
+                        text = "Share Ticket",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ import os
 import time
 import base64
 import logging
+import tempfile
 import requests
 from datetime import datetime
 
@@ -30,25 +31,24 @@ class DarajaMpesaService:
         else:
             self.base_url = "https://sandbox.safaricom.co.ke"
 
-    def _resolve_callback_url(self, explicit_url: str = None) -> str:
-        if explicit_url:
-            return explicit_url
-        if self.callback_url and "trycloudflare.com" not in self.callback_url:
+    def _resolve_callback_url(self, custom_url: str = None) -> str:
+        if custom_url:
+            return custom_url
+        if self.callback_url:
             return self.callback_url
-        # Attempt to auto-query active ngrok tunnel from local API
-        try:
-            ngrok_res = requests.get("http://127.0.0.1:4040/api/tunnels", timeout=1.5)
-            if ngrok_res.status_code == 200:
-                tunnels = ngrok_res.json().get("tunnels", [])
-                if tunnels:
-                    pub_url = tunnels[0].get("public_url", "")
-                    if pub_url:
-                        return f"{pub_url.rstrip('/')}/api/payments/callback"
-        except Exception:
-            pass
         base_public = os.getenv("PUBLIC_URL") or os.getenv("SERVER_URL")
         if base_public:
             return f"{base_public.rstrip('/')}/api/payments/callback"
+        # Attempt to read Cloudflare tunnel URL if recorded by run_tunnel_service.py
+        try:
+            cf_file = os.path.join(tempfile.gettempdir(), "reign_cf_url.txt")
+            if os.path.exists(cf_file):
+                with open(cf_file, "r") as f:
+                    cf_url = f.read().strip()
+                    if cf_url.startswith("http"):
+                        return f"{cf_url.rstrip('/')}/api/payments/callback"
+        except Exception:
+            pass
         return "http://127.0.0.1:5000/api/payments/callback"
 
     @staticmethod

@@ -32,9 +32,10 @@ fun StatCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = DarkSurface
+            containerColor = SurfaceWhite
         ),
-        border = BorderStroke(1.dp, BorderDark)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, BorderLight)
     ) {
         Row(
             modifier = Modifier
@@ -56,7 +57,7 @@ fun StatCard(
                     text = value,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
-                    color = TextWhite
+                    color = TextDark
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -71,7 +72,7 @@ fun StatCard(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(accentColor.copy(alpha = 0.15f)),
+                    .background(accentColor.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

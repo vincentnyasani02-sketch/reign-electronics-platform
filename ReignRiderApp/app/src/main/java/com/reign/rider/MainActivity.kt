@@ -27,12 +27,32 @@ import com.reign.rider.ui.theme.ReignRiderTheme
 import com.reign.rider.ui.theme.RiderDarkBg
 import com.reign.rider.ui.viewmodel.RiderViewModel
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.reign.rider.util.RiderNotificationHelper
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: RiderViewModel by viewModels()
 
+    private val requestNotificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RiderNotificationHelper.init(applicationContext)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
         com.reign.rider.data.repository.RiderOrderRepository.init(applicationContext)
         setContent {
             ReignRiderTheme {

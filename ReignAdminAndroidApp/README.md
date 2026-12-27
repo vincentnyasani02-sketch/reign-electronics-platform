@@ -32,7 +32,7 @@
   4. ✅ **Completed & Closed**
 - **Handover Badges**:
   - 🏍️ `Rider Pick-up: [Doorstep Address]` (Amber alert badge)
-  - 🏢 `Station Drop-off (48 Tech Ave Flagship)` (Clean gray badge)
+  - 🏢 `Station Drop-off (Molo Central Depot)` (Clean gray badge)
 - **Log Diagnostic Ticket Dialog**: Customer info, device model, reported symptoms, lead technician, estimated cost, and handover choice (Station vs. Courier Rider).
 
 ### 5. Staff POS Register (`PosScreen.kt`)
@@ -44,9 +44,9 @@
 - Dynamic API Base URL configuration:
   - Default: `http://10.0.2.2:5000/api` (Android Emulator to local host)
   - LAN: `http://192.168.x.x:5000/api` (Physical Android device on WiFi)
-  - Remote: `https://[ngrok-id].ngrok-free.dev/api`
+  - Remote: `https://[tunnel-name].trycloudflare.com/api` (Cloudflare Global Edge Tunnel)
 - Real-time connection ping indicator (🟢 Live vs 🔴 Offline).
-- Active staff profile (Super Admin Marcus Vance).
+- Active staff profile (Super Admin).
 
 ---
 

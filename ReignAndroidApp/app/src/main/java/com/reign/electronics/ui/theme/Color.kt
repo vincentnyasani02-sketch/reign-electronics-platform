@@ -45,6 +45,7 @@ val CardBorder = Color(0xFFE5E5E5)
 
 // Aliases for unified UI screens
 val PrimaryOrange = JumiaOrange
+val PrimaryOrangeLight = JumiaOrangeLight
 val SuccessGreen = EmeraldGreen
 val ErrorRed = RoseRed
 val BackgroundLight = JumiaBg

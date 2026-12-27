@@ -65,12 +65,26 @@ class Product(db.Model):
         except Exception:
             specs = {}
 
+        if not isinstance(specs, dict):
+            specs = {}
+
+        raw_images = specs.get("images") if isinstance(specs.get("images"), list) else []
+        images_list = [str(u).strip() for u in raw_images if u and str(u).strip()]
+        if self.image and self.image not in images_list:
+            images_list.insert(0, self.image)
+        elif not images_list and self.image:
+            images_list = [self.image]
+
+        public_specs = {k: v for k, v in specs.items() if k not in ("images", "variants")}
+
         return {
             "id": str(self.id),
             "sku": self.sku,
             "title": self.title,
+            "name": self.title,
             "category": self.category,
             "categoryId": str(self.category_id) if self.category_id else None,
+            "variants": specs.get("variants") if "variants" in specs else None,
             "brand": self.brand,
             "barcode": self.barcode or "",
             "price": self.price,
@@ -80,14 +94,15 @@ class Product(db.Model):
             "stockCount": self.stock,
             "inStock": self.in_stock,
             "status": self.status,
-            "image": self.image,
-            "imageUrl": self.image,
+            "image": images_list[0] if images_list else self.image,
+            "imageUrl": images_list[0] if images_list else self.image,
+            "images": images_list,
             "rating": self.rating,
             "reviewsCount": self.reviews_count,
             "badge": self.badge,
             "shortDescription": self.short_description or self.title,
             "fullDescription": self.full_description or self.title,
-            "specs": specs,
+            "specs": public_specs,
             "sales": self.sales,
             "warrantyMonths": self.warranty_months,
             "weightKg": self.weight_kg,
@@ -98,4 +113,34 @@ class Product(db.Model):
             "tags": self.tags.split(',') if self.tags else [],
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "updatedAt": (self.updated_at or self.created_at).isoformat() if (self.updated_at or self.created_at) else None
+        }
+
+class ProductReview(db.Model):
+    __tablename__ = 'product_reviews'
+
+    id = db.Column(db.String(50), primary_key=True)
+    product_id = db.Column(db.String(100), nullable=False, index=True)
+    order_id = db.Column(db.String(50), nullable=True, index=True)
+    user_id = db.Column(db.String(100), nullable=True)
+    customer_name = db.Column(db.String(150), nullable=False)
+    customer_email = db.Column(db.String(150), nullable=True)
+    rating = db.Column(db.Integer, nullable=False, default=5) # 1 to 5
+    title = db.Column(db.String(200), nullable=True)
+    comment = db.Column(db.Text, nullable=False)
+    is_verified_purchase = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "productId": self.product_id,
+            "orderId": self.order_id,
+            "userId": self.user_id,
+            "customerName": self.customer_name,
+            "customerEmail": self.customer_email,
+            "rating": self.rating,
+            "title": self.title or "",
+            "comment": self.comment,
+            "isVerifiedPurchase": self.is_verified_purchase,
+            "createdAt": self.created_at.strftime('%b %d, %Y') if self.created_at else ""
         }

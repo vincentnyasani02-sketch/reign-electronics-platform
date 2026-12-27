@@ -317,7 +317,12 @@ object AuthRepository {
         val responseStr = networkResult.getOrNull() ?: ""
         return try {
             val resObj = JSONObject(responseStr)
-            val tokenStr = resObj.optString("access_token", "")
+            val tokenStr = when {
+                resObj.has("access_token") && resObj.optString("access_token").isNotBlank() -> resObj.optString("access_token")
+                resObj.has("accessToken") && resObj.optString("accessToken").isNotBlank() -> resObj.optString("accessToken")
+                resObj.has("token") && resObj.optString("token").isNotBlank() -> resObj.optString("token")
+                else -> ""
+            }
             if (tokenStr.isNotBlank()) {
                 appContext?.let { ApiClient.setAuthToken(it, tokenStr) }
             }

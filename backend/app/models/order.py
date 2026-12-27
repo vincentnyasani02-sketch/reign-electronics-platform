@@ -100,6 +100,8 @@ class Order(db.Model):
             "orderAmount": self.total_amount,
             "subtotal": self.subtotal_amount or (self.total_amount - self.delivery_fee),
             "deliveryFee": self.delivery_fee,
+            "discount": self.discount_amount or 0.0,
+            "discountAmount": self.discount_amount or 0.0,
             "date": formatted_date,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
             "payment": self.payment_method,

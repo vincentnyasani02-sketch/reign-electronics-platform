@@ -70,6 +70,8 @@ fun RepairsScreen(
     var customerPhone by remember { mutableStateOf("+254 700 123 456") }
     var deviceModel by remember { mutableStateOf("") }
     var issueDesc by remember { mutableStateOf("") }
+    var selectedIntakeMethod by remember { mutableStateOf(RepairIntakeMethod.DROP_OFF) }
+    var pickupAddress by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier

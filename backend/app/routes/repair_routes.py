@@ -67,10 +67,10 @@ def track_repair():
 @repair_bp.route('', methods=['POST'])
 def create_repair():
     data = request.get_json() or {}
-    customer_name = data.get('customer') or data.get('customerName')
-    phone = data.get('phone')
-    device_name = data.get('device') or data.get('deviceName')
-    fault = data.get('fault') or data.get('issueDescription') or data.get('issue') or data.get('problem')
+    customer_name = (data.get('customer') or data.get('customerName') or data.get('customer_name') or '').strip()
+    phone = (data.get('phone') or data.get('customerPhone') or data.get('customer_phone') or '').strip()
+    device_name = (data.get('device') or data.get('deviceName') or data.get('device_name') or f"{data.get('deviceType', '')} {data.get('brandModel', '')}").strip()
+    fault = (data.get('fault') or data.get('issueDescription') or data.get('issue_description') or data.get('issue') or data.get('problem') or '').strip()
 
     if not customer_name or not phone or not device_name or not fault:
         return jsonify({"success": False, "error": "Customer name, phone, device, and fault description are required"}), 400

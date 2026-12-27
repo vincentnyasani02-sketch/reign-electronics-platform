@@ -145,18 +145,19 @@ fun AuthScreen(
                             errorMessage = res.exceptionOrNull()?.message ?: "Google sign-in failed"
                         }
                     }
-                }
-            } catch (e: ApiException) {
-                // StatusCode 12501 indicates the user closed the Google sheet
-                if (e.statusCode != 12501) {
-                    socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
-                    socialNameInput = ""
+                } else {
+                    socialEmailInput = if (identifierInput.contains("@")) identifierInput else if (regEmail.isNotBlank()) regEmail else "customer.google@gmail.com"
+                    socialNameInput = if (regName.isNotBlank()) regName else ""
                     activeSocialModal = "google"
                 }
+            } catch (e: Exception) {
+                socialEmailInput = if (identifierInput.contains("@")) identifierInput else if (regEmail.isNotBlank()) regEmail else "customer.google@gmail.com"
+                socialNameInput = if (regName.isNotBlank()) regName else ""
+                activeSocialModal = "google"
             }
-        } else if (result.resultCode != Activity.RESULT_CANCELED) {
-            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
-            socialNameInput = ""
+        } else {
+            socialEmailInput = if (identifierInput.contains("@")) identifierInput else if (regEmail.isNotBlank()) regEmail else "customer.google@gmail.com"
+            socialNameInput = if (regName.isNotBlank()) regName else ""
             activeSocialModal = "google"
         }
     }
@@ -278,14 +279,101 @@ fun AuthScreen(
                 text = when (currentStep) {
                     JumiaAuthStep.IDENTIFIER -> "Type your email or phone number to log in or create an account."
                     JumiaAuthStep.PASSWORD -> "Enter your password to access your orders and loyalty points."
-                    JumiaAuthStep.REGISTER -> "We couldn't find an account for you. Fill in your details below to get 150 points!"
+                    JumiaAuthStep.REGISTER -> "Create your new account below and receive 150 Loyalty Welcome Points!"
                     JumiaAuthStep.TWO_FACTOR -> "Enter the 6-digit code sent to your email to verify your login."
                 },
                 fontSize = 13.sp,
                 color = Slate600,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp, bottom = 18.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
             )
+
+            // ── Top Segmented Tab Switcher: Sign In vs Create Account ──
+            if (currentStep == JumiaAuthStep.IDENTIFIER || currentStep == JumiaAuthStep.PASSWORD || currentStep == JumiaAuthStep.REGISTER) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFE2E8F0),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val isSignInTab = currentStep == JumiaAuthStep.IDENTIFIER || currentStep == JumiaAuthStep.PASSWORD
+                        val isSignUpTab = currentStep == JumiaAuthStep.REGISTER
+
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSignInTab) Color.White else Color.Transparent,
+                            shadowElevation = if (isSignInTab) 1.5.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    errorMessage = null
+                                    infoMessage = null
+                                    currentStep = JumiaAuthStep.IDENTIFIER
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Sign In",
+                                    fontWeight = if (isSignInTab) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isSignInTab) PrimaryOrange else Slate600,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSignUpTab) Color.White else Color.Transparent,
+                            shadowElevation = if (isSignUpTab) 1.5.dp else 0.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    errorMessage = null
+                                    infoMessage = null
+                                    if (regEmail.isBlank() && identifierInput.contains("@")) regEmail = identifierInput
+                                    if (regPhone.isBlank() && !identifierInput.contains("@") && identifierInput.isNotBlank()) regPhone = identifierInput
+                                    currentStep = JumiaAuthStep.REGISTER
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sign Up",
+                                    fontWeight = if (isSignUpTab) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isSignUpTab) PrimaryOrange else Slate600,
+                                    fontSize = 14.sp
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(PrimaryOrangeLight)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text("+150 pts", fontSize = 9.sp, fontWeight = FontWeight.Black, color = PrimaryOrange)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // Alert / Error Banner
             if (errorMessage != null) {
@@ -423,81 +511,29 @@ fun AuthScreen(
 
                     Spacer(modifier = Modifier.height(22.dp))
 
-                    // Social login divider & buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Divider(modifier = Modifier.weight(1f), color = Slate200)
-                        Text("  or continue with  ", fontSize = 12.sp, color = Slate500, fontWeight = FontWeight.Medium)
-                        Divider(modifier = Modifier.weight(1f), color = Slate200)
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Facebook full button (Jumia / Kilimall real OAuth)
-                    Button(
-                        onClick = {
-                            socialModalError = null
-                            showFacebookWebView = true
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2)),
-                        enabled = socialAuthLoading == null
-                    ) {
-                        if (socialAuthLoading == "facebook") {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Facebook, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Log in with Facebook", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Google full button (Jumia / Kilimall native Google bottom sheet)
-                    OutlinedButton(
-                        onClick = {
-                            socialModalError = null
-                            socialAuthLoading = "google"
-                            coroutineScope.launch {
-                                try {
-                                    googleSignInClient.signOut().addOnCompleteListener {
-                                        try {
-                                            googleSignInLauncher.launch(googleSignInClient.signInIntent)
-                                        } catch (e: Exception) {
-                                            socialAuthLoading = null
-                                            socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
-                                            socialNameInput = ""
-                                            activeSocialModal = "google"
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    socialAuthLoading = null
-                                    socialEmailInput = if (identifierInput.contains("gmail") || identifierInput.contains("@")) identifierInput else ""
-                                    socialNameInput = ""
-                                    activeSocialModal = "google"
-                                }
+                        Text(
+                            text = "New to Reign? ",
+                            fontSize = 13.5.sp,
+                            color = Slate600
+                        )
+                        Text(
+                            text = "Create Account & Get 150 Pts",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryOrange,
+                            modifier = Modifier.clickable {
+                                errorMessage = null
+                                infoMessage = null
+                                if (regEmail.isBlank() && identifierInput.contains("@")) regEmail = identifierInput
+                                if (regPhone.isBlank() && !identifierInput.contains("@") && identifierInput.isNotBlank()) regPhone = identifierInput
+                                currentStep = JumiaAuthStep.REGISTER
                             }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFD0D7DE)),
-                        enabled = socialAuthLoading == null
-                    ) {
-                        if (socialAuthLoading == "google") {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("G  ", fontWeight = FontWeight.Black, color = Color(0xFF4285F4), fontSize = 18.sp)
-                            Text("Log in with Google", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Slate800)
-                        }
+                        )
                     }
                 }
             }
@@ -784,22 +820,39 @@ fun AuthScreen(
 
                     Button(
                         onClick = {
-                            if (regName.isBlank() || regEmail.isBlank() || regPhone.isBlank() || regPassword.isBlank()) {
+                            val name = regName.trim()
+                            val email = regEmail.trim().lowercase()
+                            val phone = regPhone.trim()
+                            val pass = regPassword.trim()
+                            if (name.isBlank() || email.isBlank() || phone.isBlank() || pass.isBlank()) {
                                 errorMessage = "Please fill in all required fields"
                                 return@Button
                             }
-                            if (regPassword != regConfirmPassword) {
+                            if (!email.contains("@") || !email.contains(".")) {
+                                errorMessage = "Please enter a valid email address"
+                                return@Button
+                            }
+                            if (phone.length < 9) {
+                                errorMessage = "Please enter a valid mobile number (e.g. 0712 345 678)"
+                                return@Button
+                            }
+                            if (pass.length < 4) {
+                                errorMessage = "Password must be at least 4 characters"
+                                return@Button
+                            }
+                            if (pass != regConfirmPassword.trim()) {
                                 errorMessage = "Passwords do not match"
                                 return@Button
                             }
                             coroutineScope.launch {
                                 isLoading = true
-                                val res = viewModel.registerUser(regName, regEmail, regPhone, regPassword)
+                                errorMessage = null
+                                val res = viewModel.registerUser(name, email, phone, pass)
                                 isLoading = false
                                 if (res.isSuccess) {
                                     onAuthSuccess()
                                 } else {
-                                    errorMessage = res.exceptionOrNull()?.message ?: "Registration failed"
+                                    errorMessage = res.exceptionOrNull()?.message ?: "Registration failed. Account may already exist."
                                 }
                             }
                         },
@@ -813,8 +866,33 @@ fun AuthScreen(
                         if (isLoading) {
                             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                         } else {
-                            Text("Create My Account", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("CREATE MY ACCOUNT (+150 PTS)", fontWeight = FontWeight.Black, fontSize = 14.5.sp)
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Already have an account? ",
+                            fontSize = 13.5.sp,
+                            color = Slate600
+                        )
+                        Text(
+                            text = "Sign In",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryOrange,
+                            modifier = Modifier.clickable {
+                                errorMessage = null
+                                infoMessage = null
+                                currentStep = JumiaAuthStep.IDENTIFIER
+                            }
+                        )
                     }
                 }
             }

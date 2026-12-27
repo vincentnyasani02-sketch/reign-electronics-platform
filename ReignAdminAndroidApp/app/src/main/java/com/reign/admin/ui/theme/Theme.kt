@@ -1,32 +1,32 @@
 package com.reign.admin.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = DarkNavyBackground,
-    secondary = TechOrange,
-    onSecondary = DarkNavyBackground,
-    tertiary = TechBlue,
-    background = DarkNavyBackground,
-    onBackground = TextWhite,
-    surface = DarkSurface,
-    onSurface = TextWhite,
-    surfaceVariant = DarkSurfaceLight,
+private val BlueWhiteColorScheme = lightColorScheme(
+    primary = BluePrimary,
+    onPrimary = Color.White,
+    secondary = BlueVibrant,
+    onSecondary = Color.White,
+    tertiary = Color(0xFF0284C7),
+    background = LightBackground,
+    onBackground = TextDark,
+    surface = SurfaceWhite,
+    onSurface = TextDark,
+    surfaceVariant = BlueLight,
     onSurfaceVariant = TextMuted,
-    outline = BorderDark
+    outline = BorderLight
 )
 
 @Composable
 fun ReignAdminTheme(
-    darkTheme: Boolean = true, // Default to sleek Admin dark theme
+    darkTheme: Boolean = false, // Clean, crisp Blue & White Admin theme
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = DarkColorScheme,
+        colorScheme = BlueWhiteColorScheme,
         typography = Typography,
         content = content
     )

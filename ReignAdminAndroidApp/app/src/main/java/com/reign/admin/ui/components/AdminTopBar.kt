@@ -27,7 +27,7 @@ fun AdminTopBar(
 ) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = DarkNavyBackground
+            containerColor = BluePrimary
         ),
         title = {
             Row(
@@ -38,12 +38,12 @@ fun AdminTopBar(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(TechOrange),
+                        .background(Color.White),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "R",
-                        color = Color.White,
+                        color = BluePrimary,
                         fontWeight = FontWeight.Black,
                         fontSize = 18.sp
                     )
@@ -55,20 +55,21 @@ fun AdminTopBar(
                             text = "Reign",
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = TextWhite
+                            color = Color.White
                         )
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = "Admin",
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
-                            color = EmeraldPrimary
+                            color = Color(0xFF93C5FD)
                         )
                     }
                     Text(
                         text = "STAFF PORTAL",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TechOrangeLight,
+                        color = Color.White.copy(alpha = 0.85f),
                         letterSpacing = 1.sp
                     )
                 }
@@ -78,10 +79,10 @@ fun AdminTopBar(
             // Live Server Status Indicator Pill
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = if (isServerConnected) Color(0x2222C55E) else Color(0x22EF4444),
+                color = Color.White.copy(alpha = 0.15f),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (isServerConnected) Color(0x5522C55E) else Color(0x55EF4444)
+                    Color.White.copy(alpha = 0.35f)
                 ),
                 modifier = Modifier.padding(end = 6.dp)
             ) {
@@ -94,13 +95,13 @@ fun AdminTopBar(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (isServerConnected) SuccessGreen else DangerRed)
+                            .background(if (isServerConnected) Color(0xFF4ADE80) else Color(0xFFF87171))
                     )
                     Text(
                         text = if (isServerConnected) "LIVE" else "OFFLINE",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isServerConnected) SuccessGreen else DangerRed
+                        color = Color.White
                     )
                 }
             }
@@ -109,7 +110,7 @@ fun AdminTopBar(
                 Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = "Refresh",
-                    tint = TextWhite
+                    tint = Color.White
                 )
             }
 
@@ -117,7 +118,7 @@ fun AdminTopBar(
                 Icon(
                     imageVector = Icons.Default.Settings,
                     contentDescription = "Settings",
-                    tint = TextWhite
+                    tint = Color.White
                 )
             }
         }

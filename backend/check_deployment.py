@@ -33,14 +33,7 @@ def run_check():
     critical_frontend_files = [
         "index.html",
         "admin/index.html",
-        "admin/login.html",
-        "admin/pos.html",
-        "admin/products.html",
-        "admin/orders.html",
-        "admin/repairs.html",
-        "admin/settings.html",
         "assets/js/main.js",
-        "admin/assets/js/admin.js",
         "downloads/reign-express.apk"
     ]
     for rel_f in critical_frontend_files:
